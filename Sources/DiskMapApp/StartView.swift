@@ -243,7 +243,7 @@ struct StartView: View {
         viewportScroller(renderMode: model.renderMode) {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(model.rejectedRoots.enumerated()), id: \.offset) { _, item in
-                    Label(loc.rejectedNote(item.path, localizedReason(item.reason)),
+                    Label(loc.rejectedNote(item.path, loc.rejectionReason(item.reason)),
                           systemImage: "info.circle")
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

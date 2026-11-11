@@ -13,6 +13,35 @@ nine days of work sat in `build/` unseen.
 
 ---
 
+## From the brief of 2026-11-11
+
+| # | Request | Status | Where |
+|---|---|---|---|
+| 1 | The window opens on Home alone, no map tab beside it | done | `DockLayout.swift` |
+| 2 | Home cards all one size | done | measured height, `HomeView.swift` |
+| 3 | How full every mounted disk is, without scanning | done | bars on the chooser, `StartView.swift`; follows mounts |
+| 4 | Compare screen taller than its pane | done | sheet-era minimum size removed, `CompareView.swift` |
+| 5 | One icon and one colour per tool, everywhere, `+` menu included | done | `ModuleTab.tint`, `DockItem.menuIcon` |
+| 6 | More languages | done, unreviewed | es, de, fr, ja, zh-Hans beside en and tr; one file each. **No native speaker has read them.** |
+| 7 | A tab dropped on a tab strip joins it | done | `DockView.swift`, gap index in `DockLayout.move` |
+| 8 | "Grant Full Disk Access" shown with access granted | done | the notice depends on the access; what is left is what macOS opens to no app |
+| 9 | Divider flickers while dragged | done | drag measured in the dock's space |
+| 10 | Largest and Copies go blank and refill by themselves | done | rows stay while recomputing; refreshes rest in proportion to their cost |
+| 11 | Tips on controls, every screen | done | `Tip.swift`; says what a control means and what it costs |
+| 12 | Rescan starts with no warning | done | asks first; so does a folder dropped on a finished scan |
+| 13 | Stopping a scan shows what it reached | done | partial tree, marked; copies, changes and comparison reuse held back |
+
+Left open by this round:
+
+- **Resume a stopped scan.** *Scan everything* starts over; walking only the
+  folders marked not-scanned would finish it instead.
+- **A running content check is still cancelled when the copy report
+  refreshes.** Kept on purpose: a verdict belongs to the tree it was read
+  from. Needs a decision on whether a verdict may outlive a refresh.
+- **Byte units are not localised** (French expects "Go", not "GB").
+- None of this has been seen in the installed app, only in offscreen renders
+  and tests.
+
 ## From the App Store comparison, 2026-09-28
 
 Three App Store apps share the name; `docs/competitors-2026-09.md` sets what

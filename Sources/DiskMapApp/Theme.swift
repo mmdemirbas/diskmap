@@ -127,7 +127,11 @@ enum Palette {
 /// the language the user picked rather than the system one.
 @MainActor
 func shortBytes(_ v: Int64) -> String {
-    let units = ["B", "KB", "MB", "GB", "TB", "PB"]
+    // French counts in octets, and writing "GB" beside French text is the one
+    // place a number on screen would be in another language.
+    let units = L10n.shared.active == .fr
+        ? ["o", "Ko", "Mo", "Go", "To", "Po"]
+        : ["B", "KB", "MB", "GB", "TB", "PB"]
     var value = Double(v < 0 ? 0 : v)
     var unit = 0
     while value >= 1000, unit < units.count - 1 { value /= 1000; unit += 1 }
@@ -140,20 +144,11 @@ func shortBytes(_ v: Int64) -> String {
 }
 
 @MainActor
-func localizedReason(_ reason: RootRejection) -> String {
-    guard L10n.shared.active == .tr else { return reason.explanation }
-    switch reason {
-    case .missing: return "yok"
-    case .notADirectory: return "klasör değil"
-    case .duplicate(let other): return "\(other) ile aynı klasör"
-    case .containedIn(let parent): return "zaten \(parent) içinde"
-    }
-}
-
-@MainActor
 func percentString(_ fraction: Double) -> String {
     guard fraction.isFinite, fraction > 0 else { return "0%" }
-    if fraction < 0.001 { return "<0,1%".replacingOccurrences(of: ",", with: L10n.shared.active == .tr ? "," : ".") }
+    // A formatter has no way to say "less than", so the floor is written out,
+    // with the decimal mark of the language on screen.
+    if fraction < 0.001 { return "<0" + (L10n.shared.locale.decimalSeparator ?? ".") + "1%" }
     let f = NumberFormatter()
     f.locale = L10n.shared.locale
     f.numberStyle = .percent

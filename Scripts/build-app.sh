@@ -75,6 +75,11 @@ cat > "$CONTENTS/Info.plist" <<PLIST
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>en</string><string>tr</string><string>es</string><string>de</string>
+        <string>fr</string><string>ja</string><string>zh-Hans</string>
+    </array>
     <key>CFBundleExecutable</key><string>DiskMap</string>
     <key>CFBundleIdentifier</key><string>com.mmdemirbas.diskmap</string>
     <key>CFBundleName</key><string>Disk Map</string>

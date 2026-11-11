@@ -9,14 +9,59 @@ import SwiftUI
 final class L10n: ObservableObject {
     static let shared = L10n()
 
+    /// English and Turkish are written into the code below; every language
+    /// after them is one file, `L10n+<code>.swift`, holding a dictionary of
+    /// plain strings and one of phrases, and falls back to English for
+    /// whatever that file does not have yet.
     enum Language: String, CaseIterable, Identifiable {
-        case system, en, tr
+        case system, en, tr, es, de, fr, ja
+        case zhHans = "zh-Hans"
         var id: String { rawValue }
         var nativeName: String {
             switch self {
             case .system: "System"
             case .en: "English"
             case .tr: "Türkçe"
+            case .es: "Español"
+            case .de: "Deutsch"
+            case .fr: "Français"
+            case .ja: "日本語"
+            case .zhHans: "简体中文"
+            }
+        }
+        /// A region as well as a language, because the region is what decides
+        /// how a date and a number are written.
+        var localeIdentifier: String {
+            switch self {
+            case .system, .en: "en_US"
+            case .tr: "tr_TR"
+            case .es: "es_ES"
+            case .de: "de_DE"
+            case .fr: "fr_FR"
+            case .ja: "ja_JP"
+            case .zhHans: "zh_Hans_CN"
+            }
+        }
+
+        /// The shipped language for a system language tag such as "de-AT" or
+        /// "zh-Hant-TW". Chinese is split by script, and a region stands in for
+        /// a missing script the way the system does: Taiwan, Hong Kong and
+        /// Macau write Traditional, which is not shipped, so they get English
+        /// rather than a script their readers did not choose.
+        static func matching(systemTag tag: String?) -> Language {
+            let parts = (tag ?? "").lowercased()
+                .split(whereSeparator: { $0 == "-" || $0 == "_" }).map(String.init)
+            switch parts.first {
+            case "tr": return .tr
+            case "es": return .es
+            case "de": return .de
+            case "fr": return .fr
+            case "ja": return .ja
+            case "zh":
+                if parts.contains("hans") { return .zhHans }
+                if parts.contains("hant") { return .en }
+                return parts.contains(where: { ["tw", "hk", "mo"].contains($0) }) ? .en : .zhHans
+            default: return .en
             }
         }
     }
@@ -28,10 +73,10 @@ final class L10n: ObservableObject {
     /// Falls back to English for any system language we do not ship.
     var active: Language {
         if preference != .system { return preference }
-        return Locale.preferredLanguages.first?.hasPrefix("tr") == true ? .tr : .en
+        return Language.matching(systemTag: Locale.preferredLanguages.first)
     }
 
-    var locale: Locale { Locale(identifier: active == .tr ? "tr_TR" : "en_US") }
+    var locale: Locale { Locale(identifier: active.localeIdentifier) }
 
     /// Compact enough for a column that repeats on every row, and in the
     /// language the user picked rather than the system one.
@@ -67,21 +112,80 @@ final class L10n: ObservableObject {
 
     subscript(_ key: K) -> String {
         let pair = L10n.table[key] ?? (key.rawValue, key.rawValue)
-        return active == .tr ? pair.1 : pair.0
+        switch active {
+        case .tr: return pair.1
+        case .system, .en: return pair.0
+        default: return L10n.translations[active]?[key] ?? pair.0
+        }
+    }
+
+    static let translations: [Language: [K: String]] = [
+        .es: es, .de: de, .fr: fr, .ja: ja, .zhHans: zhHans,
+    ]
+    static let phraseTranslations: [Language: [P: String]] = [
+        .es: esPhrases, .de: dePhrases, .fr: frPhrases, .ja: jaPhrases, .zhHans: zhHansPhrases,
+    ]
+
+    /// A parameterised string in one of the languages added after English and
+    /// Turkish. Nil for English and Turkish, which are written out in each
+    /// function, and for a phrase the language's file does not have yet, so
+    /// the caller falls through to the English beneath it.
+    func phrase(_ key: P, count: Int? = nil, _ args: String...) -> String? {
+        guard active != .en, active != .tr,
+              let template = L10n.phraseTranslations[active]?[key] else { return nil }
+        return L10n.render(template, count: count, args: args, in: active)
+    }
+
+    /// Picks the form a count asks for, then puts the arguments in.
+    ///
+    /// The forms are split before anything is substituted, and the arguments
+    /// go in a single pass, so a file name containing " | " or "{1}" is
+    /// printed as it is rather than read as part of the template.
+    static func render(_ template: String, count: Int?, args: [String], in language: Language) -> String {
+        let forms = template.components(separatedBy: " | ")
+        let form: String
+        if forms.count == 1 {
+            form = forms[0]
+        } else if let n = count, language == .fr ? n < 2 : n == 1 {
+            // French says "0 fichier", where English and the others say "0 files".
+            form = forms[0]
+        } else {
+            form = forms[forms.count - 1]
+        }
+        var out = ""
+        var rest = Substring(form)
+        while let open = rest.firstIndex(of: "{") {
+            out += rest[..<open]
+            let afterOpen = rest.index(after: open)
+            if let close = rest[afterOpen...].firstIndex(of: "}"),
+               let n = Int(rest[afterOpen..<close]), args.indices.contains(n) {
+                out += args[n]
+                rest = rest[rest.index(after: close)...]
+            } else {
+                out += "{"
+                rest = rest[afterOpen...]
+            }
+        }
+        return out + rest
     }
 
     // Parameterised strings kept as functions so argument order can differ
-    // between languages without the call sites knowing.
+    // between languages without the call sites knowing. Each one first asks
+    // `phrase` for a language added after English and Turkish; the English
+    // and Turkish beneath that line are what those two languages show.
     func usedOfTotal(_ used: String, _ total: String) -> String {
-        active == .tr ? "\(total) diskin \(used) kadarı dolu" : "\(used) of \(total) used"
+        if let s = phrase(.usedOfTotal, used, total) { return s }
+        return active == .tr ? "\(total) diskin \(used) kadarı dolu" : "\(used) of \(total) used"
     }
     /// Free first: beside a bar that already shows how full the disk is, the
     /// number someone is looking for is how much room is left.
     func freeOfTotal(_ free: String, _ total: String) -> String {
-        active == .tr ? "\(free) boş · toplam \(total)" : "\(free) free · \(total) total"
+        if let s = phrase(.freeOfTotal, free, total) { return s }
+        return active == .tr ? "\(free) boş · toplam \(total)" : "\(free) free · \(total) total"
     }
     func finderClaim(_ finder: String, _ real: String) -> String {
-        active == .tr
+        if let s = phrase(.finderClaim, finder, real) { return s }
+        return active == .tr
             ? "Finder \(finder) boş diyor. Gerçekte yalnızca \(real) boş."
             : "Finder says \(finder) free. Only \(real) really is."
     }
@@ -91,104 +195,130 @@ final class L10n: ObservableObject {
     }
 
     func itemCount(_ n: Int) -> String {
-        active == .tr ? "\(fmt(n)) öğe" : count(n, "item", "items")
+        if let s = phrase(.itemCount, count: n, fmt(n)) { return s }
+        return active == .tr ? "\(fmt(n)) öğe" : count(n, "item", "items")
     }
     func sharedItems(_ shared: Int, _ of: Int) -> String {
-        active == .tr ? "\(of) öğenin \(shared)'i ortak" : "\(shared) of \(of) items shared"
+        if let s = phrase(.sharedItems, fmt(shared), fmt(of)) { return s }
+        return active == .tr ? "\(of) öğenin \(shared)'i ortak" : "\(shared) of \(of) items shared"
     }
     func readsBytes(_ size: String) -> String {
-        active == .tr ? "\(size) okur" : "reads \(size)"
+        if let s = phrase(.readsBytes, size) { return s }
+        return active == .tr ? "\(size) okur" : "reads \(size)"
     }
     func readSoFar(_ done: String, _ total: String) -> String {
-        active == .tr ? "\(total) içinden \(done)" : "\(done) of \(total)"
+        if let s = phrase(.readSoFar, done, total) { return s }
+        return active == .tr ? "\(total) içinden \(done)" : "\(done) of \(total)"
     }
     func verifyDiffer(_ distinct: Int) -> String {
-        active == .tr ? "içerikler farklı (\(distinct) ayrı sürüm)"
-                      : "contents differ (\(distinct) different)"
+        if let s = phrase(.verifyDiffer, fmt(distinct)) { return s }
+        return active == .tr ? "içerikler farklı (\(distinct) ayrı sürüm)"
+                             : "contents differ (\(distinct) different)"
     }
     func verifyPartial(_ n: Int) -> String {
-        active == .tr ? "eşleşti, ancak \(fmt(n)) dosya okunamadı"
-                      : "matched, but \(count(n, "file was", "files were")) not read"
+        if let s = phrase(.verifyPartial, count: n, fmt(n)) { return s }
+        return active == .tr ? "eşleşti, ancak \(fmt(n)) dosya okunamadı"
+                             : "matched, but \(count(n, "file was", "files were")) not read"
     }
     func legendHighlight(_ label: String) -> String {
-        active == .tr ? "\(label) dışındakileri soluklaştır; boyutlar değişmez"
-                      : "Grey out everything but \(label); no size changes"
+        if let s = phrase(.legendHighlight, label) { return s }
+        return active == .tr ? "\(label) dışındakileri soluklaştır; boyutlar değişmez"
+                             : "Grey out everything but \(label); no size changes"
     }
     func levelsShown(_ n: Int) -> String {
-        active == .tr ? "Gösterilen düzey: \(n)" : "Levels shown: \(n)"
+        if let s = phrase(.levelsShown, fmt(n)) { return s }
+        return active == .tr ? "Gösterilen düzey: \(n)" : "Levels shown: \(n)"
     }
     func noTrashOnVolume(_ volume: String) -> String {
-        active == .tr
+        if let s = phrase(.noTrashOnVolume, volume) { return s }
+        return active == .tr
             ? "\(volume) biriminde Çöp Kutusu yok. Disk Haritası yalnızca Çöp Kutusu'na taşır, bu yüzden oradaki hiçbir şey kaldırılamaz."
             : "\(volume) has no Trash. Disk Map only ever moves things to the Trash, so nothing there can be removed."
     }
     func macOSDependsOn(_ name: String) -> String {
-        active == .tr
+        if let s = phrase(.macOSDependsOn, name) { return s }
+        return active == .tr
             ? "macOS \(name) klasörüne ihtiyaç duyar; klasör kalır. İçindekiler Çöp Kutusu'na taşınabilir."
             : "macOS depends on the \(name) folder, so it stays. What is inside it can go to the Trash."
     }
     func wouldRemoveEveryCopy(_ name: String) -> String {
-        active == .tr
+        if let s = phrase(.wouldRemoveEveryCopy, name) { return s }
+        return active == .tr
             ? "\(name) için tek kopya bile kalmıyor. En az birini işaretsiz bırakın."
             : "That would leave no copy of \(name). Untick at least one."
     }
     func someCouldNotBeTrashed(_ failed: Int, _ moved: Int) -> String {
-        active == .tr
+        if let s = phrase(.someCouldNotBeTrashed, fmt(failed), fmt(moved)) { return s }
+        return active == .tr
             ? "\(fmt(moved)) taşındı, \(fmt(failed)) taşınamadı"
             : "Moved \(fmt(moved)), could not move \(fmt(failed))"
     }
     func restoredCount(_ n: Int) -> String {
-        active == .tr ? "\(fmt(n)) öğe geri alındı" : "Restored \(count(n, "item", "items"))"
+        if let s = phrase(.restoredCount, count: n, fmt(n)) { return s }
+        return active == .tr ? "\(fmt(n)) öğe geri alındı" : "Restored \(count(n, "item", "items"))"
     }
     func restoredSome(_ restored: Int, _ total: Int) -> String {
-        active == .tr
+        if let s = phrase(.restoredSome, fmt(restored), fmt(total)) { return s }
+        return active == .tr
             ? "\(fmt(total)) öğeden \(fmt(restored)) tanesi geri alındı"
             : "Restored \(fmt(restored)) of \(fmt(total))"
     }
     func largestOfTotal(_ shown: Int, _ total: Int, _ rest: String) -> String {
-        active == .tr
+        if let s = phrase(.largestOfTotal, fmt(shown), fmt(total), rest) { return s }
+        return active == .tr
             ? "\(fmt(total)) taneden en büyük \(fmt(shown)) tanesi · \(rest) daha var"
             : "the largest \(fmt(shown)) of \(fmt(total)) · \(rest) more not shown"
     }
     func sinceWhen(_ when: String) -> String {
-        active == .tr ? "\(when) tarihinden bu yana" : "since \(when)"
+        if let s = phrase(.sinceWhen, when) { return s }
+        return active == .tr ? "\(when) tarihinden bu yana" : "since \(when)"
     }
     func grewBy(_ size: String) -> String {
-        active == .tr ? "\(size) büyüdü" : "Grew by \(size)"
+        if let s = phrase(.grewBy, size) { return s }
+        return active == .tr ? "\(size) büyüdü" : "Grew by \(size)"
     }
     func shrankBy(_ size: String) -> String {
-        active == .tr ? "\(size) küçüldü" : "Shrank by \(size)"
+        if let s = phrase(.shrankBy, size) { return s }
+        return active == .tr ? "\(size) küçüldü" : "Shrank by \(size)"
     }
     func passProgress(_ done: Int, _ total: Int) -> String {
-        active == .tr ? "\(fmt(total)) öğenin \(fmt(done)) tanesi"
-                      : "\(fmt(done)) of \(fmt(total))"
+        if let s = phrase(.passProgress, fmt(done), fmt(total)) { return s }
+        return active == .tr ? "\(fmt(total)) öğenin \(fmt(done)) tanesi"
+                             : "\(fmt(done)) of \(fmt(total))"
     }
     func couldFreeAbout(_ size: String) -> String {
-        active == .tr ? "Yaklaşık \(size) boşaltılabilir" : "About \(size) could be freed"
+        if let s = phrase(.couldFreeAbout, size) { return s }
+        return active == .tr ? "Yaklaşık \(size) boşaltılabilir" : "About \(size) could be freed"
     }
     func selectedForRemoval(_ n: Int, _ size: String) -> String {
-        active == .tr ? "\(fmt(n)) öğe işaretli · \(size)" : "\(fmt(n)) ticked · \(size)"
+        if let s = phrase(.selectedForRemoval, fmt(n), size) { return s }
+        return active == .tr ? "\(fmt(n)) öğe işaretli · \(size)" : "\(fmt(n)) ticked · \(size)"
     }
     func keepingOf(_ staying: Int, _ total: Int) -> String {
-        active == .tr ? "\(total) kopyadan \(staying) tanesi kalıyor"
-                      : "keeping \(staying) of \(total)"
+        if let s = phrase(.keepingOf, fmt(staying), fmt(total)) { return s }
+        return active == .tr ? "\(total) kopyadan \(staying) tanesi kalıyor"
+                             : "keeping \(staying) of \(total)"
     }
     func moveCountToTrash(_ n: Int, _ size: String) -> String {
-        active == .tr ? "\(fmt(n)) öğeyi Çöp Kutusu'na taşı · \(size)"
-                      : "Move \(count(n, "item", "items")) to the Trash · \(size)"
+        if let s = phrase(.moveCountToTrash, count: n, fmt(n), size) { return s }
+        return active == .tr ? "\(fmt(n)) öğeyi Çöp Kutusu'na taşı · \(size)"
+                             : "Move \(count(n, "item", "items")) to the Trash · \(size)"
     }
     func confirmBulkTitle(_ n: Int, _ size: String) -> String {
-        active == .tr
+        if let s = phrase(.confirmBulkTitle, fmt(n), size) { return s }
+        return active == .tr
             ? "\(fmt(n)) öğe Çöp Kutusu'na taşınsın mı? (\(size))"
             : "Move \(fmt(n)) items to the Trash? (\(size))"
     }
     func coveredBy(_ root: String) -> String {
-        active == .tr
+        if let s = phrase(.coveredBy, root) { return s }
+        return active == .tr
             ? "Zaten \(root) içinde ölçülüyor"
             : "Already measured as part of \(root)"
     }
     func alsoCovered(_ n: Int) -> String {
-        active == .tr
+        if let s = phrase(.alsoCovered, count: n, fmt(n)) { return s }
+        return active == .tr
             ? "\(fmt(n)) öğe zaten seçili bir klasörün içinde, ayrıca taşınmayacak"
             : "\(count(n, "more is", "more are")) inside a folder already listed, so not shown separately"
     }
@@ -196,32 +326,42 @@ final class L10n: ObservableObject {
     /// finished elsewhere, a folder emptied in Finder. Counting it silently
     /// leaves the reviewer to notice the list is shorter than their selection.
     func alreadyGone(_ n: Int) -> String {
-        active == .tr
+        if let s = phrase(.alreadyGone, count: n, fmt(n)) { return s }
+        return active == .tr
             ? "\(fmt(n)) öğe artık yerinde yok, listede de yok"
             : "\(count(n, "item is", "items are")) no longer there, so not listed"
     }
     func onNeverTouchList(_ n: Int) -> String {
-        active == .tr
+        if let s = phrase(.onNeverTouchList, count: n, fmt(n)) { return s }
+        return active == .tr
             ? "\(fmt(n)) öğe dokunulmayacaklar listesinde, listeye alınmadı"
             : "\(count(n, "item is", "items are")) on the never-touch list, so not listed"
     }
     func syncedItemCount(_ n: Int, _ providers: String) -> String {
-        active == .tr
+        if let s = phrase(.syncedItemCount, count: n, fmt(n), providers) { return s }
+        return active == .tr
             ? "\(fmt(n)) öğe \(providers) içinde"
             : "\(count(n, "item is", "items are")) in \(providers)"
     }
     func copyCount(_ n: Int) -> String {
-        active == .tr ? "\(fmt(n)) kopya" : count(n, "copy", "copies")
+        if let s = phrase(.copyCount, count: n, fmt(n)) { return s }
+        return active == .tr ? "\(fmt(n)) kopya" : count(n, "copy", "copies")
     }
     func folderCount(_ n: Int) -> String {
-        active == .tr ? "\(fmt(n)) klasör" : count(n, "folder", "folders")
+        if let s = phrase(.folderCount, count: n, fmt(n)) { return s }
+        return active == .tr ? "\(fmt(n)) klasör" : count(n, "folder", "folders")
     }
+    /// English and Turkish have always shown a point here. A language added
+    /// later gets the decimal mark of its own locale instead.
     func scannedIn(_ seconds: Double) -> String {
+        let local = seconds.formatted(.number.precision(.fractionLength(1)).locale(locale))
+        if let s = phrase(.scannedIn, local) { return s }
         let t = String(format: "%.1f", seconds)
         return active == .tr ? "\(t) sn'de tarandı" : "scanned in \(t)s"
     }
     func unreadableWarning(_ n: Int) -> String {
-        active == .tr
+        if let s = phrase(.unreadableWarning, count: n, fmt(n)) { return s }
+        return active == .tr
             ? "\(fmt(n)) klasör okunamadı — Tam Disk Erişimi verin"
             : "\(count(n, "folder", "folders")) unreadable — grant Full Disk Access"
     }
@@ -229,11 +369,14 @@ final class L10n: ObservableObject {
     /// macOS opens to no ordinary app. Said without a call to action, because
     /// there is none to take.
     func unreadableProtected(_ n: Int) -> String {
-        active == .tr
+        if let s = phrase(.unreadableProtected, count: n, fmt(n)) { return s }
+        return active == .tr
             ? "\(fmt(n)) korumalı klasör sayılmadı"
             : "\(count(n, "protected folder", "protected folders")) not counted"
     }
     func unreadableExplanation(_ n: Int, hasAccess: Bool) -> String {
+        if let s = phrase(hasAccess ? .unreadableExplanationWithAccess : .unreadableExplanationWithoutAccess,
+                          count: n, fmt(n)) { return s }
         if active == .tr {
             return hasAccess
                 ? "\(fmt(n)) klasörü macOS yalnızca sisteme ya da başka bir kullanıcıya açıyor; içerikleri sayılamadı."
@@ -244,30 +387,36 @@ final class L10n: ObservableObject {
             : "\(count(n, "folder", "folders")) could not be read. Grant Full Disk Access to see them."
     }
     func snapshotsHold(_ n: Int) -> String {
-        active == .tr
+        if let s = phrase(.snapshotsHold, count: n, fmt(n)) { return s }
+        return active == .tr
             ? "\(fmt(n)) APFS anlık görüntüsü, silinmiş dosyaların bloklarını tutuyor."
             : "\(count(n, "APFS local snapshot holds", "APFS local snapshots hold")) blocks from deleted files."
     }
     func partialBanner(_ n: Int) -> String {
-        active == .tr
+        if let s = phrase(.partialBanner, count: n, fmt(n)) { return s }
+        return active == .tr
             ? "Tarama yarıda durduruldu: \(fmt(n)) klasör taranmadı. Buradaki boyutlar yalnızca taranan kısmı kapsıyor; geri kalanı hakkında bilgi yok."
             : "The scan was stopped early: \(count(n, "folder was", "folders were")) not scanned. The sizes here cover only what was scanned; nothing is known about the rest."
     }
     /// One sentence for both ways of starting over: the button, and a folder
     /// dropped onto a finished scan.
+    ///
+    /// Each part is a whole sentence of its own, so each is its own phrase
+    /// and no language has to agree with another's word order across them.
     func rescanBody(lastScanSeconds: Double?, adding: Int) -> String {
         var parts: [String] = []
         if adding > 0 {
-            parts.append(active == .tr
+            parts.append(phrase(.rescanAddingFolder) ?? (active == .tr
                 ? "Bir klasör eklemek, her şeyin yeniden ölçülmesi demek."
-                : "Adding a folder means measuring everything again.")
+                : "Adding a folder means measuring everything again."))
         }
-        parts.append(active == .tr
+        parts.append(phrase(.rescanStartsOver) ?? (active == .tr
             ? "Ekrandaki sonuçlar atılır ve tarama baştan başlar; bitene kadar hiçbir araç sonuç göstermez."
-            : "The results on screen are thrown away and the scan starts from the beginning. No tool has anything to show until it finishes.")
+            : "The results on screen are thrown away and the scan starts from the beginning. No tool has anything to show until it finishes."))
         if let seconds = lastScanSeconds, seconds >= 1 {
             let took = spokenDuration(seconds)
-            parts.append(active == .tr ? "Son tarama \(took) sürdü." : "The last scan took \(took).")
+            parts.append(phrase(.rescanLastTook, took)
+                ?? (active == .tr ? "Son tarama \(took) sürdü." : "The last scan took \(took)."))
         }
         return parts.joined(separator: " ")
     }
@@ -275,23 +424,30 @@ final class L10n: ObservableObject {
     func spokenDuration(_ seconds: Double) -> String {
         let total = Int(seconds.rounded())
         let (m, s) = (total / 60, total % 60)
+        if m > 0, let p = phrase(.minutesSeconds, fmt(m), fmt(s)) { return p }
+        if m == 0, let p = phrase(.seconds, fmt(s)) { return p }
         if active == .tr { return m > 0 ? "\(m) dk \(s) sn" : "\(s) sn" }
         return m > 0 ? "\(m) min \(s) s" : "\(s) s"
     }
     func freedBytes(_ size: String) -> String {
-        active == .tr ? "Çöp Kutusu'na taşındı · \(size) boşaldı" : "Moved to Trash · freed \(size)"
+        if let s = phrase(.freedBytes, size) { return s }
+        return active == .tr ? "Çöp Kutusu'na taşındı · \(size) boşaldı" : "Moved to Trash · freed \(size)"
     }
     func restored(_ name: String) -> String {
-        active == .tr ? "\(name) geri alındı" : "Restored \(name)"
+        if let s = phrase(.restored, name) { return s }
+        return active == .tr ? "\(name) geri alındı" : "Restored \(name)"
     }
     func couldNotRestore(_ reason: String) -> String {
-        active == .tr ? "Geri alınamadı: \(reason)" : "Could not restore: \(reason)"
+        if let s = phrase(.couldNotRestore, reason) { return s }
+        return active == .tr ? "Geri alınamadı: \(reason)" : "Could not restore: \(reason)"
     }
     func confirmTrashTitle(_ name: String) -> String {
-        active == .tr ? "\(name) Çöp Kutusu'na taşınsın mı?" : "Move \(name) to Trash?"
+        if let s = phrase(.confirmTrashTitle, name) { return s }
+        return active == .tr ? "\(name) Çöp Kutusu'na taşınsın mı?" : "Move \(name) to Trash?"
     }
     func confirmTrashBody(_ items: Int, _ size: String) -> String {
-        active == .tr
+        if let s = phrase(.confirmTrashBody, count: items, fmt(items), size) { return s }
+        return active == .tr
             ? "Bu klasörde \(fmt(items)) öğe var, toplam \(size). Çöp Kutusu'ndan ya da Geri Al ile döndürebilirsiniz."
             : "This folder holds \(count(items, "item", "items")) totalling \(size). You can put it back from the Trash or with Undo."
     }
@@ -305,8 +461,11 @@ final class L10n: ObservableObject {
         var parts: [String] = []
         if let w = p.pixelWidth, let h = p.pixelHeight { parts.append("\(w) × \(h)") }
         if let seconds = p.durationSeconds, seconds > 0 { parts.append(duration(seconds)) }
+        // Only the date is in words; the size and codecs read the same in any
+        // language, so the line is composed here rather than templated whole.
         if let created = p.created {
-            parts.append(active == .tr ? "çekim \(dateTime(created))" : "made \(dateTime(created))")
+            let when = dateTime(created)
+            parts.append(phrase(.madeOn, when) ?? (active == .tr ? "çekim \(when)" : "made \(when)"))
         }
         if !p.codecs.isEmpty { parts.append(p.codecs.joined(separator: ", ")) }
         if parts.isEmpty, let type = p.contentType { parts.append(type) }
@@ -324,70 +483,84 @@ final class L10n: ObservableObject {
     /// One file says its size; a folder says how many things are inside it,
     /// because that is the part you cannot see from its name.
     func confirmTrashFileBody(_ size: String) -> String {
-        active == .tr
+        if let s = phrase(.confirmTrashFileBody, size) { return s }
+        return active == .tr
             ? "\(size). Çöp Kutusu'ndan ya da Geri Al ile döndürebilirsiniz."
             : "\(size). You can put it back from the Trash or with Undo."
     }
     func datalessNote(_ count: Int, _ size: String) -> String {
-        active == .tr
+        if let s = phrase(.datalessNote, fmt(count), size) { return s }
+        return active == .tr
             ? "\(fmt(count)) dosya iCloud yer tutucusu: görünen boyutu \(size), diskte 0 bayt. Silmek yer açmaz."
             : "\(fmt(count)) files are iCloud placeholders: \(size) of apparent size, 0 bytes on this disk. Deleting them frees nothing."
     }
     func hardlinkNote(_ count: Int, _ size: String) -> String {
-        active == .tr
+        if let s = phrase(.hardlinkNote, fmt(count), size) { return s }
+        return active == .tr
             ? "\(fmt(count)) sabit bağlantı zaten sayılmış dosyaları gösteriyor: \(size) yalnızca bir kez var."
             : "\(fmt(count)) hard links point at files already counted: \(size) that exists only once."
     }
     /// The read-only half of the startup disk, which holds macOS itself and
     /// almost nothing a person put there.
     func systemVolume(_ name: String) -> String {
-        active == .tr ? "\(name) (Sistem)" : "\(name) (System)"
+        if let s = phrase(.systemVolume, name) { return s }
+        return active == .tr ? "\(name) (Sistem)" : "\(name) (System)"
     }
 
     /// The two figures macOS publishes for one disk, added up. They cannot
     /// both be true, and the sum says so faster than any explanation.
     func impossibleSum(_ finderFree: String, _ used: String,
                        _ sum: String, _ capacity: String) -> String {
-        active == .tr
+        if let s = phrase(.impossibleSum, finderFree, used, sum, capacity) { return s }
+        return active == .tr
             ? "\(finderFree) boş + \(used) kullanılan = \(sum), ama disk \(capacity)."
             : "\(finderFree) free + \(used) used = \(sum), on a \(capacity) disk."
     }
 
     func differencesFound(_ n: Int) -> String {
-        active == .tr ? "\(fmt(n)) fark" : count(n, "difference", "differences")
+        if let s = phrase(.differencesFound, count: n, fmt(n)) { return s }
+        return active == .tr ? "\(fmt(n)) fark" : count(n, "difference", "differences")
     }
     func stepCount(_ n: Int) -> String {
-        active == .tr ? "\(fmt(n)) adım" : count(n, "step", "steps")
+        if let s = phrase(.stepCount, count: n, fmt(n)) { return s }
+        return active == .tr ? "\(fmt(n)) adım" : count(n, "step", "steps")
     }
     func syncFinished(_ done: Int, _ total: Int) -> String {
-        active == .tr ? "\(fmt(total)) adımın \(fmt(done)) tanesi bitti"
-                      : "\(fmt(done)) of \(fmt(total)) done"
+        if let s = phrase(.syncFinished, fmt(done), fmt(total)) { return s }
+        return active == .tr ? "\(fmt(total)) adımın \(fmt(done)) tanesi bitti"
+                             : "\(fmt(done)) of \(fmt(total)) done"
     }
     /// Future tense, and separate from `syncWrote` on purpose: a plan that
     /// describes itself in the past tense reads as something that has already
     /// happened, on the one screen where nothing has.
     func syncWillWrite(_ written: String, _ toTrash: String) -> String {
-        active == .tr ? "\(written) yazacak, \(toTrash) Çöp Kutusu'na taşıyacak"
-                      : "Writes \(written), moves \(toTrash) to the Trash"
+        if let s = phrase(.syncWillWrite, written, toTrash) { return s }
+        return active == .tr ? "\(written) yazacak, \(toTrash) Çöp Kutusu'na taşıyacak"
+                             : "Writes \(written), moves \(toTrash) to the Trash"
     }
     func syncWrote(_ written: String, _ toTrash: String) -> String {
-        active == .tr ? "\(written) yazıldı, \(toTrash) Çöp Kutusu'na taşındı"
-                      : "Wrote \(written), moved \(toTrash) to the Trash"
+        if let s = phrase(.syncWrote, written, toTrash) { return s }
+        return active == .tr ? "\(written) yazıldı, \(toTrash) Çöp Kutusu'na taşındı"
+                             : "Wrote \(written), moved \(toTrash) to the Trash"
     }
     func syncFailedSteps(_ n: Int) -> String {
-        active == .tr ? "\(fmt(n)) adım başarısız oldu" : count(n, "step failed", "steps failed")
+        if let s = phrase(.syncFailedSteps, count: n, fmt(n)) { return s }
+        return active == .tr ? "\(fmt(n)) adım başarısız oldu" : count(n, "step failed", "steps failed")
     }
     func compareVerifyRead(_ items: Int, _ bytes: String) -> String {
-        active == .tr ? "\(fmt(items)) öğe okundu (\(bytes))"
-                      : "Read \(fmt(items)) items (\(bytes))"
+        if let s = phrase(.compareVerifyRead, fmt(items), bytes) { return s }
+        return active == .tr ? "\(fmt(items)) öğe okundu (\(bytes))"
+                             : "Read \(fmt(items)) items (\(bytes))"
     }
     func compareContentDiffers(_ n: Int) -> String {
-        active == .tr ? "\(fmt(n)) öğenin adı ve boyutu aynı ama içeriği farklı"
-                      : (n == 1 ? "1 item matches by name and size but not by content"
-                                : "\(fmt(n)) items match by name and size but not by content")
+        if let s = phrase(.compareContentDiffers, count: n, fmt(n)) { return s }
+        return active == .tr ? "\(fmt(n)) öğenin adı ve boyutu aynı ama içeriği farklı"
+                             : (n == 1 ? "1 item matches by name and size but not by content"
+                                       : "\(fmt(n)) items match by name and size but not by content")
     }
     func compareUnresolvedCount(_ n: Int) -> String {
-        active == .tr ? "\(fmt(n)) çakışma çözülmedi" : count(n, "conflict left alone", "conflicts left alone")
+        if let s = phrase(.compareUnresolvedCount, count: n, fmt(n)) { return s }
+        return active == .tr ? "\(fmt(n)) çakışma çözülmedi" : count(n, "conflict left alone", "conflicts left alone")
     }
     /// Said as a finding rather than as a caveat: the caveat belongs on the
     /// button, which is what the caveat is about.
@@ -397,6 +570,9 @@ final class L10n: ObservableObject {
     /// capitalised, so interpolating produces a sentence with a capital in the
     /// middle and a suffix chosen by nobody.
     func compareHoldsNothingExtra(_ side: Side) -> String {
+        if let s = phrase(side == .right ? .compareRightHoldsNothingExtra : .compareLeftHoldsNothingExtra) {
+            return s
+        }
         if active == .tr {
             return side == .right
                 ? "Sağdaki klasörde, soldakinde olmayan hiçbir şey yok"
@@ -407,6 +583,7 @@ final class L10n: ObservableObject {
             : "The left folder holds nothing the right one does not"
     }
     func compareTrashThisCopy(_ side: Side) -> String {
+        if let s = phrase(side == .right ? .compareTrashRightCopy : .compareTrashLeftCopy) { return s }
         if active == .tr {
             return side == .right ? "Sağdaki kopyayı Çöp Kutusu'na taşı"
                                   : "Soldaki kopyayı Çöp Kutusu'na taşı"
@@ -419,99 +596,144 @@ final class L10n: ObservableObject {
     /// narrowing the list, the number of lines actually on screen has to be
     /// said in its own words or it reads as a contradiction.
     func rowsShown(_ n: Int) -> String {
-        active == .tr ? "\(fmt(n)) satır gösteriliyor"
-                      : (n == 1 ? "showing 1 row" : "showing \(fmt(n)) rows")
+        if let s = phrase(.rowsShown, count: n, fmt(n)) { return s }
+        return active == .tr ? "\(fmt(n)) satır gösteriliyor"
+                             : (n == 1 ? "showing 1 row" : "showing \(fmt(n)) rows")
     }
     func compareIgnoredCount(_ n: Int) -> String {
-        active == .tr ? "\(fmt(n)) öğe yok sayıldı" : count(n, "item ignored", "items ignored")
+        if let s = phrase(.compareIgnoredCount, count: n, fmt(n)) { return s }
+        return active == .tr ? "\(fmt(n)) öğe yok sayıldı" : count(n, "item ignored", "items ignored")
     }
     func compareKeptDiffering(_ n: Int) -> String {
-        active == .tr ? "\(fmt(n)) öğe içerikçe farklı çıktı ve yerinde bırakıldı"
-                      : (n == 1 ? "1 item turned out to differ and was left alone"
-                                : "\(fmt(n)) items turned out to differ and were left alone")
+        if let s = phrase(.compareKeptDiffering, count: n, fmt(n)) { return s }
+        return active == .tr ? "\(fmt(n)) öğe içerikçe farklı çıktı ve yerinde bırakıldı"
+                             : (n == 1 ? "1 item turned out to differ and was left alone"
+                                       : "\(fmt(n)) items turned out to differ and were left alone")
     }
     // placed with the other sync result strings
     func compareKeptUnreadable(_ n: Int) -> String {
-        active == .tr ? "\(fmt(n)) öğe okunamadı ya da iCloud'dan indirilmedi, yerinde bırakıldı"
-                      : (n == 1 ? "1 item was not settled by the check and was left alone"
-                                : "\(fmt(n)) items were not settled by the check and were left alone")
+        if let s = phrase(.compareKeptUnreadable, count: n, fmt(n)) { return s }
+        return active == .tr ? "\(fmt(n)) öğe okunamadı ya da iCloud'dan indirilmedi, yerinde bırakıldı"
+                             : (n == 1 ? "1 item was not settled by the check and was left alone"
+                                       : "\(fmt(n)) items were not settled by the check and were left alone")
     }
     func compareNotSettled(_ n: Int) -> String {
-        active == .tr ? "Karşılaştırma tamamlanmadı: \(fmt(n)) öğe karara bağlanamadı"
-                      : (n == 1 ? "Not settled: 1 item was not read"
-                                : "Not settled: \(fmt(n)) items were not read")
+        if let s = phrase(.compareNotSettled, count: n, fmt(n)) { return s }
+        return active == .tr ? "Karşılaştırma tamamlanmadı: \(fmt(n)) öğe karara bağlanamadı"
+                             : (n == 1 ? "Not settled: 1 item was not read"
+                                       : "Not settled: \(fmt(n)) items were not read")
     }
     func compareLeftInCloud(_ n: Int) -> String {
-        active == .tr ? "\(fmt(n)) öğe hâlâ iCloud'da; içeriği okumak onları indirmek olurdu"
-                      : (n == 1 ? "1 item is still in iCloud — reading it would download it"
-                                : "\(fmt(n)) items are still in iCloud — reading them would download them")
+        if let s = phrase(.compareLeftInCloud, count: n, fmt(n)) { return s }
+        return active == .tr ? "\(fmt(n)) öğe hâlâ iCloud'da; içeriği okumak onları indirmek olurdu"
+                             : (n == 1 ? "1 item is still in iCloud — reading it would download it"
+                                       : "\(fmt(n)) items are still in iCloud — reading them would download them")
     }
     func compareRemovesIgnored(_ n: Int) -> String {
-        active == .tr ? "\(fmt(n)) öğe, yok sayılan adlar da içinde olmak üzere Çöp'e taşınıyor"
-                      : (n == 1 ? "1 item goes to the Trash with ignored names still inside it"
-                                : "\(fmt(n)) items go to the Trash with ignored names still inside them")
+        if let s = phrase(.compareRemovesIgnored, count: n, fmt(n)) { return s }
+        return active == .tr ? "\(fmt(n)) öğe, yok sayılan adlar da içinde olmak üzere Çöp'e taşınıyor"
+                             : (n == 1 ? "1 item goes to the Trash with ignored names still inside it"
+                                       : "\(fmt(n)) items go to the Trash with ignored names still inside them")
     }
     func compareIncluded(_ included: Int, _ total: Int) -> String {
-        active == .tr ? "\(fmt(total)) karardan \(fmt(included)) tanesi seçili"
-                      : "\(fmt(included)) of \(fmt(total)) decisions included"
+        if let s = phrase(.compareIncluded, fmt(included), fmt(total)) { return s }
+        return active == .tr ? "\(fmt(total)) karardan \(fmt(included)) tanesi seçili"
+                             : "\(fmt(included)) of \(fmt(total)) decisions included"
     }
     func compareSkipped(_ n: Int) -> String {
-        active == .tr ? "\(fmt(n)) karar dışarıda bırakıldı" : count(n, "decision left out", "decisions left out")
+        if let s = phrase(.compareSkipped, count: n, fmt(n)) { return s }
+        return active == .tr ? "\(fmt(n)) karar dışarıda bırakıldı" : count(n, "decision left out", "decisions left out")
     }
     func compareSideSummary(_ size: String, _ items: Int) -> String {
-        active == .tr ? "\(size) · \(fmt(items)) öğe" : "\(size) · \(fmt(items)) items"
+        if let s = phrase(.compareSideSummary, size, fmt(items)) { return s }
+        return active == .tr ? "\(size) · \(fmt(items)) öğe" : "\(size) · \(fmt(items)) items"
     }
 
     func matchCount(_ n: Int) -> String {
-        active == .tr ? "\(n) eşleşme" : count(n, "match", "matches")
+        if let s = phrase(.matchCount, count: n, fmt(n)) { return s }
+        return active == .tr ? "\(n) eşleşme" : count(n, "match", "matches")
     }
 
     func showingOfMatches(_ shown: Int, _ total: Int) -> String {
-        active == .tr ? "\(total) eşleşmenin en büyük \(shown) tanesi"
-                      : "Largest \(shown) of \(total) matches"
+        if let s = phrase(.showingOfMatches, fmt(shown), fmt(total)) { return s }
+        return active == .tr ? "\(total) eşleşmenin en büyük \(shown) tanesi"
+                             : "Largest \(shown) of \(total) matches"
     }
 
     func exportedTo(_ name: String, _ size: String) -> String {
-        active == .tr ? "\(name) yazıldı (\(size))" : "Wrote \(name) (\(size))"
+        if let s = phrase(.exportedTo, name, size) { return s }
+        return active == .tr ? "\(name) yazıldı (\(size))" : "Wrote \(name) (\(size))"
     }
 
     func locationCount(_ n: Int) -> String {
-        active == .tr ? "\(fmt(n)) konum" : (n == 1 ? "1 location" : "\(fmt(n)) locations")
+        if let s = phrase(.locationCount, count: n, fmt(n)) { return s }
+        return active == .tr ? "\(fmt(n)) konum" : (n == 1 ? "1 location" : "\(fmt(n)) locations")
     }
     func scanLocations(_ n: Int) -> String {
-        active == .tr ? "\(fmt(n)) konumu tara" : (n == 1 ? "Scan 1 Location" : "Scan \(fmt(n)) Locations")
+        if let s = phrase(.scanLocations, count: n, fmt(n)) { return s }
+        return active == .tr ? "\(fmt(n)) konumu tara" : (n == 1 ? "Scan 1 Location" : "Scan \(fmt(n)) Locations")
     }
+    /// The template gets the folder's name, not the whole path the caller
+    /// passes, and the reason from `rejectionReason`.
     func rejectedNote(_ path: String, _ reason: String) -> String {
         let name = (path as NSString).lastPathComponent
+        if let s = phrase(.rejectedNote, name, reason) { return s }
         return active == .tr ? "\(name) atlandı: \(reason)" : "Skipped \(name): \(reason)"
+    }
+    /// Why a folder handed to the scan was set aside, finishing the sentence
+    /// `rejectedNote` starts. English is the scan's own wording, which the
+    /// command line prints too, so the two cannot drift apart.
+    func rejectionReason(_ reason: RootRejection) -> String {
+        switch reason {
+        case .missing:
+            if let s = phrase(.rejectedMissing) { return s }
+            return active == .tr ? "yok" : reason.explanation
+        case .notADirectory:
+            if let s = phrase(.rejectedNotAFolder) { return s }
+            return active == .tr ? "klasör değil" : reason.explanation
+        case .duplicate(let other):
+            if let s = phrase(.rejectedDuplicate, other) { return s }
+            return active == .tr ? "\(other) ile aynı klasör" : reason.explanation
+        case .containedIn(let parent):
+            if let s = phrase(.rejectedInside, parent) { return s }
+            return active == .tr ? "zaten \(parent) içinde" : reason.explanation
+        }
     }
 
     func moreItems(_ n: Int) -> String {
-        active == .tr ? "\(fmt(n)) küçük öğe daha" : "\(fmt(n)) smaller items"
+        if let s = phrase(.moreItems, fmt(n)) { return s }
+        return active == .tr ? "\(fmt(n)) küçük öğe daha" : "\(fmt(n)) smaller items"
     }
     /// Never lets the rows on screen stand for the whole answer, and says how
     /// much disk the whole answer accounts for rather than only what fits.
     func filesShown(_ shown: Int, _ total: Int, _ bytes: String) -> String {
         if shown >= total {
+            if let s = phrase(.filesShownAll, fmt(total), bytes) { return s }
             return active == .tr ? "\(fmt(total)) satır · \(bytes)"
                                  : "\(fmt(total)) rows · \(bytes)"
         }
+        if let s = phrase(.filesShownSome, fmt(shown), fmt(total), bytes) { return s }
         return active == .tr ? "\(fmt(total)) satırın \(fmt(shown)) tanesi · toplam \(bytes)"
                              : "\(fmt(shown)) of \(fmt(total)) rows · \(bytes) in all"
     }
 
     func showMoreRows(_ n: Int) -> String {
-        active == .tr ? "\(fmt(n)) satır daha" : "\(fmt(n)) more"
+        if let s = phrase(.showMoreRows, fmt(n)) { return s }
+        return active == .tr ? "\(fmt(n)) satır daha" : "\(fmt(n)) more"
     }
 
     func kindsChosen(_ n: Int) -> String {
-        active == .tr ? "\(n) tür" : count(n, "kind", "kinds")
+        if let s = phrase(.kindsChosen, count: n, fmt(n)) { return s }
+        return active == .tr ? "\(n) tür" : count(n, "kind", "kinds")
     }
 
     func moreRows(_ n: Int) -> String {
-        active == .tr ? "\(fmt(n)) öğe daha (listede gösterilmiyor)" : "\(fmt(n)) more items, not listed"
+        if let s = phrase(.moreRows, fmt(n)) { return s }
+        return active == .tr ? "\(fmt(n)) öğe daha (listede gösterilmiyor)" : "\(fmt(n)) more items, not listed"
     }
 
+    /// Reads `locale` on every call rather than caching one formatter, so a
+    /// language switch changes the grouping mark at once, for any language.
     private func fmt(_ n: Int) -> String {
         let f = NumberFormatter()
         f.numberStyle = .decimal
@@ -789,7 +1011,7 @@ final class L10n: ObservableObject {
             "Planın hangi farklar üzerinde işlem yapacağı. İşaretsiz satır olduğu gibi bırakılır."),
         .tipPreview: ("Lists every copy and every move to the Trash this would make.",
             "Bunun yapacağı her kopyalamayı ve Çöp Kutusu'na her taşımayı listeler."),
-        .tipPreviewEffect: ("Nothing happens until you press Apply on the next page.",
+        .tipPreviewEffect: ("Nothing happens until you press Do it on the next page.",
             "Sonraki sayfada Uygula'ya basana kadar hiçbir şey olmaz."),
         .tipCompareVerify: ("Reads the files that look the same and compares their bytes, which settles whether they are.",
             "Aynı görünen dosyaları okuyup baytlarını karşılaştırır; aynı olup olmadıkları böyle kesinleşir."),
@@ -1097,7 +1319,7 @@ final class L10n: ObservableObject {
         .comparePickBoth: ("Pick two folders", "İki klasör seçin"),
         .compareWaitingForTheOther: (
             "Drop one here, or right-click it in the Finder \u{2192} Compare in Disk Map",
-            "Buraya sürükleyin ya da Finder'da sağ tıklayıp \u{2192} Disk Map ile karşılaştır"),
+            "Buraya sürükleyin ya da Finder'da sağ tıklayıp \u{2192} Compare in Disk Map"),
         .compareInSync: ("Both folders hold the same thing", "İki klasör de aynı şeyi tutuyor"),
         .compareWorking: ("Reading both folders…", "İki klasör de okunuyor…"),
         .diffIdentical: ("Same", "Aynı"),
