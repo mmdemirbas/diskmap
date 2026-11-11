@@ -30,12 +30,22 @@ nine days of work sat in `build/` unseen.
 | 11 | Tips on controls, every screen | done | `Tip.swift`; says what a control means and what it costs |
 | 12 | Rescan starts with no warning | done | asks first; so does a folder dropped on a finished scan |
 | 13 | Stopping a scan shows what it reached | done | partial tree, marked; copies, changes and comparison reuse held back; *Continue scanning* walks only what was left (`LiveTree.resumeScan`) |
+| 14 | Byte units in the reader's language | done | `L10n.byteUnits`; French prints "Go", Turkish "bayt" |
+| 15 | Review before the Trash: too small, and 250 copies one click at a time | done | sized from the window; filter, tick or untick all shown, keep newest or oldest of each set, keep or trash by folder, counts of what goes and what stays (`TrashConfirmView.swift`, `AppModel.setChecked`) |
+| 16 | Copies: Verify ends up below a long list of files | done | the action row sits above the paths, `DuplicatesView.swift` |
 
 Left open by this round:
 
-- **Byte units are not localised** (French expects "Go", not "GB").
 - None of this has been seen in the installed app, only in offscreen renders
   and tests.
+- **The copies report counts APFS clones as copies, and nested groups twice.**
+  Seen on a whole-disk scan (2026-11-11): 842 GB "reclaimable", 585 GB of it
+  69 clones of Chrome under `/private/var/folders/…/code_sign_clone`, which
+  share their blocks with the app. Trashing a clone frees close to nothing,
+  so the figure promises space that is not there. Needs: a clone check before
+  a set is counted, and a folder set not counted again inside its parent.
+- **All files has no multi-select.** Picking many rows there still means one
+  at a time; held back by the "one delete queue across views" decision below.
 
 ## From the App Store comparison, 2026-09-28
 
