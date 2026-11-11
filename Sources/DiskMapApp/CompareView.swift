@@ -19,7 +19,39 @@ struct CompareView: View {
 
     private static let stepRowHeight: CGFloat = 30
 
+    /// Below this the two name columns have nothing left to give, so the
+    /// screen scrolls sideways instead of squeezing its fixed columns.
+    private static let narrowest: CGFloat = 860
+
     var body: some View {
+        // Takes the pane it is given. This screen was a sheet and carried a
+        // sheet's minimum size — 980 by 640 — into a pane that is the window
+        // less a tab strip, or half of it beside another tool. A view larger
+        // than its pane is centred on it, so the top of the screen, title and
+        // tabs included, slid out under the window's edge.
+        //
+        // Height is simply what there is: every band here is a fixed height
+        // except the list, which takes the rest and scrolls. Width has a
+        // floor, kept by scrolling rather than by overflowing.
+        Group {
+            if model.renderMode {
+                page
+            } else {
+                GeometryReader { geo in
+                    let narrow = geo.size.width < Self.narrowest
+                    ScrollView(.horizontal, showsIndicators: narrow) {
+                        page.frame(width: max(geo.size.width, Self.narrowest),
+                                   height: geo.size.height)
+                    }
+                    .scrollDisabled(!narrow)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private var page: some View {
         VStack(spacing: 0) {
             header
             Divider()
@@ -29,14 +61,6 @@ struct CompareView: View {
             case .result: resultPage
             }
         }
-        // Resizable, because the one thing real folders have that test folders
-        // do not is long names that share a long prefix — two name columns at
-        // a fixed 980 turn "S06E05 The Great Patriotic War" into "S0…t
-        // Patriotic War" and take the episode number with it. Only the name
-        // columns grow; every fixed column stays where it was.
-        .frame(minWidth: 980, idealWidth: 980, maxWidth: .infinity,
-               minHeight: 640, idealHeight: 700, maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     // MARK: - Chrome

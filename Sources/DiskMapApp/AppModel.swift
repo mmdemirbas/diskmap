@@ -943,6 +943,22 @@ final class AppModel: ObservableObject {
         scanTargets = RootSet.normalize(["/"]).roots
         refreshVolume()
         observeVisibility()
+        observeMounts()
+    }
+
+    private var mountObservers: [NSObjectProtocol] = []
+
+    /// The list of disks is what is mounted *now*. Plugging a drive in used to
+    /// leave it out of the chooser until the app was restarted.
+    private func observeMounts() {
+        let centre = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification,
+                     NSWorkspace.didRenameVolumeNotification] {
+            mountObservers.append(centre.addObserver(forName: name, object: nil, queue: .main) {
+                [weak self] _ in
+                Task { @MainActor in self?.refreshVolumes() }
+            })
+        }
     }
 
     /// A disk that was plugged in after launch is still a disk.

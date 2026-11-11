@@ -75,6 +75,11 @@ final class L10n: ObservableObject {
     func usedOfTotal(_ used: String, _ total: String) -> String {
         active == .tr ? "\(total) diskin \(used) kadarı dolu" : "\(used) of \(total) used"
     }
+    /// Free first: beside a bar that already shows how full the disk is, the
+    /// number someone is looking for is how much room is left.
+    func freeOfTotal(_ free: String, _ total: String) -> String {
+        active == .tr ? "\(free) boş · toplam \(total)" : "\(free) free · \(total) total"
+    }
     func finderClaim(_ finder: String, _ real: String) -> String {
         active == .tr
             ? "Finder \(finder) boş diyor. Gerçekte yalnızca \(real) boş."

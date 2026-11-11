@@ -9,15 +9,18 @@ struct StartView: View {
     @Environment(\.colorScheme) private var scheme
     @State private var isTargeted = false
 
+    /// Wide enough for a disk's name, its bar and its figures on one line.
+    private static let panelWidth: CGFloat = 680
+
     var body: some View {
         VStack(spacing: 16) {
             Spacer()
             Image(systemName: "internaldrive").font(.system(size: 40)).foregroundStyle(.tertiary)
             Text(loc[.chooseTarget]).font(.title3.weight(.medium))
 
-            dropPanel.frame(width: 520)
+            dropPanel.frame(width: Self.panelWidth)
 
-            skipped.frame(width: 520).opacity(model.rejectedRoots.isEmpty ? 0 : 1)
+            skipped.frame(width: Self.panelWidth).opacity(model.rejectedRoots.isEmpty ? 0 : 1)
 
             actions
 
@@ -25,6 +28,9 @@ struct StartView: View {
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // The figures are read when the screen appears, not when the app was
+        // launched: how full a disk is goes stale while the app sits open.
+        .onAppear { model.refreshVolumes() }
     }
 
     // MARK: - One list of things to measure
@@ -38,7 +44,7 @@ struct StartView: View {
     /// there is one list. Tick the disks, add the folders, scan the lot.
     private var dropPanel: some View {
         VStack(spacing: 0) {
-            sectionHeader(loc[.disksHeader])
+            sectionHeader(loc[.disksHeader], trailing: { capacityKey })
             ForEach(model.volumes, id: \.path) { volume in
                 Divider()
                 diskRow(volume)
@@ -106,16 +112,72 @@ struct StartView: View {
                 .foregroundStyle(on ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.tertiary))
             Image(systemName: volume.isRemovable ? "externaldrive" : "internaldrive")
                 .foregroundStyle(.secondary)
-            Text(volume.name).font(.system(size: 12, weight: on ? .medium : .regular))
-            Text(volume.path).font(.system(size: 10)).foregroundStyle(.tertiary)
-                .lineLimit(1).truncationMode(.middle)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(volume.name).font(.system(size: 12, weight: on ? .medium : .regular))
+                    .lineLimit(1)
+                Text(volume.path).font(.system(size: 9)).foregroundStyle(.tertiary)
+                    .lineLimit(1).truncationMode(.middle)
+            }
             Spacer(minLength: 8)
-            Text(loc.usedOfTotal(shortBytes(volume.used), shortBytes(volume.total)))
+            // How full each disk is, without scanning anything: the volume
+            // already knows, and asking it costs nothing. Fixed columns, so
+            // the bars of two disks can be compared by running an eye down
+            // them.
+            fullness(volume)
+                .frame(width: 190, height: 9)
+            Text(percentString(volume.usedFraction))
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                .foregroundStyle(volume.usedFraction >= 0.9
+                                 ? AnyShapeStyle(Palette.warning(scheme))
+                                 : AnyShapeStyle(.primary))
+                .frame(width: 44, alignment: .trailing)
+            Text(loc.freeOfTotal(shortBytes(volume.trueAvailable), shortBytes(volume.total)))
                 .font(.system(size: 10)).foregroundStyle(.secondary)
+                .lineLimit(1)
+                .frame(width: 176, alignment: .leading)
         }
         .padding(.horizontal, 12).padding(.vertical, 6)
         .contentShape(Rectangle())
         .onTapGesture { model.toggle(volume) }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The same three bands as the capacity bar above a finished scan, in the
+    /// same colours: in use, purgeable, free. Purgeable is drawn apart because
+    /// the Finder counts it as free and it is not.
+    private func fullness(_ volume: VolumeInfo) -> some View {
+        let purgeable = max(0, min(volume.purgeable, volume.used))
+        let parts: [(Color, Int64)] = [
+            (Palette.used(scheme), volume.used - purgeable),
+            (Palette.purgeable(scheme), purgeable),
+            (Palette.free(scheme), max(0, volume.trueAvailable)),
+        ]
+        return GeometryReader { geo in
+            HStack(spacing: 1) {
+                ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                    Rectangle().fill(part.0)
+                        .frame(width: volume.total > 0
+                               ? max(0, geo.size.width * CGFloat(part.1) / CGFloat(volume.total) - 1)
+                               : 0)
+                }
+                Spacer(minLength: 0)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 3))
+        }
+    }
+
+    /// What the three colours of a disk's bar mean, said once above them.
+    private var capacityKey: some View {
+        HStack(spacing: 10) {
+            ForEach([(Palette.used(scheme), loc[.inUse]),
+                     (Palette.purgeable(scheme), loc[.purgeable]),
+                     (Palette.free(scheme), loc[.free])], id: \.1) { item in
+                HStack(spacing: 4) {
+                    RoundedRectangle(cornerRadius: 2).fill(item.0).frame(width: 8, height: 8)
+                    Text(item.1).font(.system(size: 9)).foregroundStyle(.secondary)
+                }
+            }
+        }
     }
 
     /// The same shape as a disk row, because a disk and a folder are the same
