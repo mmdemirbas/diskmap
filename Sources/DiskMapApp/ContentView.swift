@@ -11,6 +11,15 @@ import SwiftUI
 private struct Sheets: ViewModifier {
     @ObservedObject var model: AppModel
 
+    /// As large as the window allows. The review was a fixed 720 by 580 —
+    /// room for a dozen rows — and it is the screen where two hundred and
+    /// fifty decisions are read before anything goes to the Trash. Measured
+    /// from the main window, which the sheet itself never is.
+    private static var reviewSize: CGSize {
+        let window = NSApp.mainWindow?.contentView?.bounds.size ?? CGSize(width: 1200, height: 800)
+        return CGSize(width: max(940, window.width - 60), height: max(600, window.height - 50))
+    }
+
     func body(content: Content) -> some View {
         content
             .sheet(isPresented: Binding(get: { model.showExclusions },
@@ -24,6 +33,7 @@ private struct Sheets: ViewModifier {
             .sheet(isPresented: Binding(get: { model.reviewing != nil },
                                         set: { if !$0 { model.cancelBulkTrash() } })) {
                 TrashConfirmView(model: model, groups: model.reviewing ?? [])
+                    .frame(width: Self.reviewSize.width, height: Self.reviewSize.height)
             }
     }
 }

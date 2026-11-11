@@ -1592,11 +1592,91 @@ final class AppModel: ObservableObject {
     /// planner refuses that too; stopping the tick is better, because it says
     /// so before the user has built a selection they cannot use.
     func wouldBeTheLastCopy(_ node: Int32) -> Bool {
-        for group in matchGroups where group.contains(node) {
-            let survivors = group.filter { $0 != node && !checked.contains($0) }
-            if survivors.isEmpty { return true }
+        Self.wouldBeTheLastCopy(node, ticked: checked, groups: copyGroupsInForce)
+    }
+
+    /// The sets of copies a tick is judged against right now.
+    ///
+    /// While a review is open those are the review's own groups. This used to
+    /// read the copy report's whatever was on screen, and a review opened from
+    /// a cleanup suggestion brings its groups with it — so with the report not
+    /// loaded, a row that would empty its set still took the tick, and the
+    /// refusal only came later from the planner.
+    private var copyGroupsInForce: [[Int32]] { reviewing != nil ? reviewGroups : matchGroups }
+
+    private static func wouldBeTheLastCopy(_ node: Int32, ticked: Set<Int32>,
+                                           groups: [[Int32]]) -> Bool {
+        for group in groups where group.contains(node) {
+            if !group.contains(where: { $0 != node && !ticked.contains($0) }) { return true }
         }
         return false
+    }
+
+    // MARK: - Deciding many at once
+
+    /// Ticks or unticks a whole list in one go.
+    ///
+    /// The same two rules a single tick obeys, applied one item at a time so
+    /// they hold for the list as a whole: nothing on the never-touch list, and
+    /// never the last copy of a set. Ticking runs back to front, so the copy
+    /// left standing in each set is the first one listed.
+    func setChecked(_ nodes: [Int32], going: Bool) {
+        var next = checked
+        if going {
+            let groups = copyGroupsInForce
+            for node in nodes.reversed() where !next.contains(node) {
+                guard !Self.wouldBeTheLastCopy(node, ticked: next, groups: groups),
+                      !isNeverTouch(node) else { continue }
+                next.insert(node)
+            }
+        } else {
+            next.subtract(nodes)
+        }
+        guard next != checked else { return }
+        checked = next
+        if reviewing != nil { refreshReviewPlan() }
+    }
+
+    /// In every set of copies that has a member the test accepts, keeps those
+    /// and ticks the rest. A set with no such member is left as it is: the
+    /// rule says nothing about it, and guessing would be deciding for the user.
+    func keepInEachGroup(_ groups: [ReviewGroup], where keep: (ReviewMember) -> Bool) {
+        var next = checked
+        for group in groups where group.isCopyGroup {
+            let kept = group.members.filter(keep)
+            guard !kept.isEmpty else { continue }
+            for member in group.members {
+                if keep(member) || isNeverTouch(member.node) { next.remove(member.node) }
+                else { next.insert(member.node) }
+            }
+        }
+        guard next != checked else { return }
+        checked = next
+        if reviewing != nil { refreshReviewPlan() }
+    }
+
+    /// Keeps one copy of each set by its date — the newest or the oldest —
+    /// and ticks the others. Two copies with the same date tie toward the
+    /// first listed.
+    func keepByDate(_ groups: [ReviewGroup], newest: Bool) {
+        var keepers = Set<Int32>()
+        for group in groups where group.isCopyGroup {
+            let best = group.members.enumerated().min { a, b in
+                let (x, y) = (a.element.modified, b.element.modified)
+                if x != y { return newest ? x > y : x < y }
+                return a.offset < b.offset
+            }
+            if let best { keepers.insert(best.element.node) }
+        }
+        keepInEachGroup(groups) { keepers.contains($0.node) }
+    }
+
+    /// Every extra copy in the report ticked, and the review opened on the
+    /// lot. Ticking moves nothing; the review is where the choosing happens,
+    /// and it has the room and the tools for it that a side panel has not.
+    func reviewAllCopies() {
+        setChecked(matchGroups.flatMap { $0 }, going: true)
+        requestBulkTrash()
     }
 
     /// Ticks every copy but the first. The first is a choice the user can undo
@@ -1702,7 +1782,9 @@ final class AppModel: ObservableObject {
     /// same confirmation list a hand-made selection ends up in.
     func review(_ suggestion: CleanupSuggestion) {
         guard !suggestion.nodes.isEmpty else { return }
-        open(.map)
+        // Stays on the tool it was asked from. This used to bring the map
+        // forward first, so cancelling the review left the user on a different
+        // screen from the one they had been reading.
         checked = Set(suggestion.nodes)
         Telemetry.record("cleanup.review", ["kind": .text(suggestion.kind.rawValue),
                                             "items": .int(Int64(suggestion.itemCount)),

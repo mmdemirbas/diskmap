@@ -234,12 +234,18 @@ enum OffscreenRenderer {
             // this screen can be rendered at all rather than only reasoned about.
             model.excludedPaths = (env["DISKMAP_EXCLUDED"] ?? "").split(separator: ":").map(String.init)
             model.refreshSummarySync()
-            guard let match = model.folderMatches.first else {
-                FileHandle.standardError.write(Data("no folder matches under that root\n".utf8))
-                exit(1)
+            if env["DISKMAP_REVIEW_ALL"] != nil {
+                // The long form of the screen: every set of copies at once,
+                // which is what the bulk tools on it exist for.
+                model.reviewAllCopies()
+            } else {
+                guard let match = model.folderMatches.first else {
+                    FileHandle.standardError.write(Data("no folder matches under that root\n".utf8))
+                    exit(1)
+                }
+                model.checkExtras(match.copies)
+                model.requestBulkTrash()
             }
-            model.checkExtras(match.copies)
-            model.requestBulkTrash()
             if let groups = model.reviewing {
                 view = AnyView(TrashConfirmView(model: model, groups: groups)
                     .environment(\.colorScheme, scheme)

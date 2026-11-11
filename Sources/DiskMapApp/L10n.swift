@@ -110,6 +110,24 @@ final class L10n: ObservableObject {
         return f.string(from: date)
     }
 
+    /// Byte units as the language writes them, smallest first.
+    ///
+    /// The prefixes are the same everywhere except French, which counts in
+    /// octets. What differs is the unit with no prefix: a column of sizes
+    /// reading "512 B" is English shorthand, and each language has its own
+    /// word for it, the one the Finder uses there.
+    var byteUnits: [String] {
+        switch active {
+        case .fr: ["o", "Ko", "Mo", "Go", "To", "Po"]
+        case .tr: ["bayt", "KB", "MB", "GB", "TB", "PB"]
+        case .de: ["Byte", "KB", "MB", "GB", "TB", "PB"]
+        case .es: ["bytes", "KB", "MB", "GB", "TB", "PB"]
+        case .ja: ["バイト", "KB", "MB", "GB", "TB", "PB"]
+        case .zhHans: ["字节", "KB", "MB", "GB", "TB", "PB"]
+        case .system, .en: ["B", "KB", "MB", "GB", "TB", "PB"]
+        }
+    }
+
     subscript(_ key: K) -> String {
         let pair = L10n.table[key] ?? (key.rawValue, key.rawValue)
         switch active {
@@ -788,6 +806,11 @@ final class L10n: ObservableObject {
         case selectExtras, clearSelection, moveSelectedToTrash, keepsOneCopy
         case syncWarningTitle, alsoDeletedFromService, reviewBeforeTrashing, trashIsRecoverable
         case reviewWhatGoes, tickToChange, willStay, willBeTrashed, keepThisOne
+        case reviewGoing, reviewStaying, reviewFilter, reviewTickShown
+        case tipReviewTickShown, reviewUntickShown, reviewRules, reviewKeepNewest
+        case reviewKeepOldest, reviewByFolder, reviewByFolderHint, reviewAllFolders
+        case reviewKeepHere, tipReviewKeepHere, tipReviewTrashHere, reviewNoMatches
+        case reviewAllCopies, tipReviewAllCopies
         case sameContentsDifferentNames, neverSuggest, allExcluded, exclusions
         case exclusionsExplained, addExclusion, removeExclusion, noExclusions, neverTouchBadge
         case freeUpSpace, lookingForSpace, nothingObviousToFree, reviewItems, showInFinder
@@ -1116,6 +1139,42 @@ final class L10n: ObservableObject {
         .willStay: ("Stays", "Kalıyor"),
         .willBeTrashed: ("Trash", "Çöpe"),
         .keepThisOne: ("Keep this one", "Bunu tut"),
+        .reviewGoing: ("Going to the Trash",
+            "Çöpe gidecek"),
+        .reviewStaying: ("Staying",
+            "Kalacak"),
+        .reviewFilter: ("Filter by name or folder",
+            "Ada ya da klasöre göre süz"),
+        .reviewTickShown: ("Tick all shown",
+            "Görünenleri işaretle"),
+        .tipReviewTickShown: ("Marks everything listed below for the Trash. In a set of copies the first one always stays.",
+            "Aşağıda listelenenlerin hepsini Çöp Kutusu için işaretler. Bir kopya takımında ilki her zaman kalır."),
+        .reviewUntickShown: ("Untick all shown",
+            "Görünenlerin işaretini kaldır"),
+        .reviewRules: ("Choose by rule",
+            "Kurala göre seç"),
+        .reviewKeepNewest: ("Keep the newest of each",
+            "Her takımın en yenisini tut"),
+        .reviewKeepOldest: ("Keep the oldest of each",
+            "Her takımın en eskisini tut"),
+        .reviewByFolder: ("BY FOLDER",
+            "KLASÖRE GÖRE"),
+        .reviewByFolderHint: ("Copies usually sit in a few folders. Decide a whole folder at once, or click one to see only its rows.",
+            "Kopyalar çoğunlukla birkaç klasörde toplanır. Bir klasörün tamamı için tek seferde karar verin ya da yalnızca onun satırlarını görmek için tıklayın."),
+        .reviewAllFolders: ("All folders",
+            "Tüm klasörler"),
+        .reviewKeepHere: ("Keep",
+            "Tut"),
+        .tipReviewKeepHere: ("Keeps every copy in this folder and marks its copies elsewhere for the Trash.",
+            "Bu klasördeki bütün kopyaları tutar, başka yerdeki kopyalarını Çöp Kutusu için işaretler."),
+        .tipReviewTrashHere: ("Marks the copies in this folder for the Trash, wherever another copy stays elsewhere.",
+            "Bu klasördeki kopyaları, başka yerde bir kopyası kalıyorsa, Çöp Kutusu için işaretler."),
+        .reviewNoMatches: ("Nothing matches the filter",
+            "Süzgece uyan bir şey yok"),
+        .reviewAllCopies: ("Tick every extra and review…",
+            "Fazlalıkların hepsini işaretle ve gözden geçir…"),
+        .tipReviewAllCopies: ("Opens the full list with every copy but the first ticked. There you can choose by folder or by rule. Nothing moves until you confirm.",
+            "İlki dışındaki bütün kopyalar işaretli olarak tam listeyi açar. Orada klasöre ya da kurala göre seçebilirsiniz. Onaylamadan hiçbir şey taşınmaz."),
         .sameContentsDifferentNames: ("Same contents, different names",
                                       "Aynı içerik, farklı adlar"),
         .neverSuggest: ("Never suggest", "Asla önerme"),

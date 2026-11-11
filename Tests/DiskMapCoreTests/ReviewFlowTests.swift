@@ -45,6 +45,114 @@ final class ReviewFlowTests: XCTestCase {
         })
     }
 
+    // MARK: - Deciding many at once
+
+    /// Three sets of copies across two folders, opened in the review.
+    private func reviewingCopies() throws -> AppModel {
+        for name in ["a.bin", "b.bin", "c.bin"] {
+            let size = 2_000_000 + name.unicodeScalars.first!.value.hashValue % 7 * 1_000
+            try write("keep/\(name)", Int(size))
+            try write("spare/\(name)", Int(size))
+        }
+        try write("spare/only-here.bin", 2_500_000)
+        let model = ready()
+        model.open(.duplicates)
+        model.refreshSummarySync()
+        model.reviewAllCopies()
+        XCTAssertEqual(model.reviewing?.filter(\.isCopyGroup).count, 3)
+        return model
+    }
+
+    private func ticked(_ model: AppModel) throws -> Set<String> {
+        let tree = try XCTUnwrap(model.tree)
+        return Set(tree.withStore { store in
+            // The last two components: the temporary folder is reached by
+            // more than one name, so a prefix cannot be cut off by length.
+            model.checked.map { store.path($0).split(separator: "/").suffix(2).joined(separator: "/") }
+        })
+    }
+
+    /// Ticking a whole list never empties a set of copies: one stays in each.
+    func testTickingEverythingStillLeavesOneCopyOfEach() throws {
+        let model = try reviewingCopies()
+        let all = (model.reviewing ?? []).flatMap { $0.members.map(\.node) }
+
+        model.setChecked(all, going: false)
+        XCTAssertTrue(model.checked.isEmpty)
+        model.setChecked(all, going: true)
+
+        XCTAssertEqual(model.checked.count, 3, "one of each pair, and no more")
+        for group in model.reviewing ?? [] {
+            XCTAssertEqual(group.members.filter { !model.checked.contains($0.node) }.count, 1)
+        }
+        XCTAssertNotNil(model.reviewPlan, "the planner refused what the bulk tick produced")
+    }
+
+    /// The decision most people are making: keep what is in this folder.
+    func testKeepingAFolderTicksItsCopiesElsewhere() throws {
+        let model = try reviewingCopies()
+        let groups = model.reviewing ?? []
+
+        model.keepInEachGroup(groups) {
+            ($0.path as NSString).deletingLastPathComponent.hasSuffix("/spare")
+        }
+        XCTAssertEqual(try ticked(model), ["keep/a.bin", "keep/b.bin", "keep/c.bin"])
+
+        model.keepInEachGroup(groups) {
+            ($0.path as NSString).deletingLastPathComponent.hasSuffix("/keep")
+        }
+        XCTAssertEqual(try ticked(model), ["spare/a.bin", "spare/b.bin", "spare/c.bin"])
+    }
+
+    /// A rule that matches nothing in a set leaves that set alone.
+    func testARuleThatSaysNothingAboutASetLeavesItAlone() throws {
+        let model = try reviewingCopies()
+        let before = model.checked
+        model.keepInEachGroup(model.reviewing ?? []) { _ in false }
+        XCTAssertEqual(model.checked, before)
+    }
+
+    /// Keep the newest of each: the copy changed last stays, the other goes.
+    func testKeepingTheNewestOfEach() throws {
+        for name in ["a.bin", "b.bin", "c.bin"] {
+            try write("keep/\(name)", 2_000_000 + name.count)
+        }
+        // Written up front so the scan sees the dates.
+        for (index, name) in ["a.bin", "b.bin", "c.bin"].enumerated() {
+            let size = 2_000_000 + 1_000 * (index + 1)
+            try write("keep/\(name)", size)
+            try write("spare/\(name)", size)
+            let newer = index == 1 ? "keep" : "spare"
+            try fm.setAttributes([.modificationDate: Date().addingTimeInterval(-86_400 * 30)],
+                                 ofItemAtPath: root.appendingPathComponent(
+                                    "\(newer == "keep" ? "spare" : "keep")/\(name)").path)
+        }
+        let model = ready()
+        model.open(.duplicates)
+        model.refreshSummarySync()
+        model.reviewAllCopies()
+
+        model.keepByDate(model.reviewing ?? [], newest: true)
+        XCTAssertEqual(try ticked(model), ["keep/a.bin", "spare/b.bin", "keep/c.bin"])
+
+        model.keepByDate(model.reviewing ?? [], newest: false)
+        XCTAssertEqual(try ticked(model), ["spare/a.bin", "keep/b.bin", "spare/c.bin"])
+    }
+
+    /// Reviewing a cleanup suggestion keeps the user on the tool they asked from.
+    func testReviewingASuggestionDoesNotSwitchTools() throws {
+        let model = try reviewingCopies()
+        model.cancelBulkTrash()
+        model.openTool(.space)
+        XCTAssertEqual(model.activeTab, .space)
+        let tree = try XCTUnwrap(model.tree)
+        model.space.loadSynchronously(tree: tree, root: 0, cache: SignatureCache())
+        if let suggestion = model.suggestions.first(where: { !$0.nodes.isEmpty }) {
+            model.review(suggestion)
+            XCTAssertEqual(model.activeTab, .space)
+        }
+    }
+
     // MARK: - A verdict outlives a refresh only while its files do
 
     /// Runs the run loop until the content check on this match has an answer.

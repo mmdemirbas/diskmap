@@ -47,7 +47,14 @@ struct DuplicatesView: View {
                 Image(systemName: "exclamationmark.triangle").font(.system(size: 10))
                 Text(loc[.duplicatesNote]).font(.system(size: 10))
                     .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
+                Spacer(minLength: 8)
+                // The way out of ticking a long list one path at a time: every
+                // extra ticked, and the review opened, where a whole folder can
+                // be decided at once.
+                Button(loc[.reviewAllCopies]) { model.reviewAllCopies() }
+                    .controlSize(.small)
+                    .tip(loc[.reviewAllCopies], loc[.tipReviewAllCopies],
+                         effect: .safe(loc[.tipTicksOnly]))
             }
             .foregroundStyle(.secondary)
             // The leading number is what deleting the extras would free, not
@@ -194,8 +201,10 @@ struct DuplicatesView: View {
 
     @ViewBuilder private func details(_ id: Int64, _ copies: [PathRef],
                                       _ readBytes: Int64, folders: Bool) -> some View {
-        ForEach(copies) { copy in pathRow(copy) }
+        // The actions first, then the copies. Below a long list of paths the
+        // buttons that act on the match were a screen away from its name.
         verifyRow(id, copies, readBytes, folders)
+        ForEach(copies) { copy in pathRow(copy) }
     }
 
     /// What is ticked, what it comes to, and the way out. It only appears when
@@ -300,7 +309,7 @@ struct DuplicatesView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.leading, 34).padding(.trailing, 12).padding(.top, 2).padding(.bottom, 7)
+        .padding(.leading, 34).padding(.trailing, 12).padding(.top, 2).padding(.bottom, 5)
     }
 
     @ViewBuilder private func verdict(_ outcome: VerifyOutcome) -> some View {

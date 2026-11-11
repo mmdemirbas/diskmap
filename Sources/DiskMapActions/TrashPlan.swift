@@ -59,6 +59,8 @@ public struct ReviewMember: Sendable, Identifiable {
     public let isDirectory: Bool
     public let itemCount: Int
     public let syncProvider: String?
+    /// When it was last changed, for "keep the newest of each".
+    public let modified: Int32
 }
 
 /// One decision the user is being asked to make.
@@ -248,7 +250,8 @@ public enum TrashPlanner {
         return ReviewMember(node: node, path: path, name: store.name(node),
                             bytes: store.totalPhysical[Int(node)], isDirectory: isDir,
                             itemCount: isDir ? store.children(node).count : 0,
-                            syncProvider: syncRoots.provider(for: path))
+                            syncProvider: syncRoots.provider(for: path),
+                            modified: store.mtime[Int(node)])
     }
 
     /// A group is identified by the set it holds, not by any one member: the

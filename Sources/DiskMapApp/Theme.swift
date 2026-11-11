@@ -127,11 +127,7 @@ enum Palette {
 /// the language the user picked rather than the system one.
 @MainActor
 func shortBytes(_ v: Int64) -> String {
-    // French counts in octets, and writing "GB" beside French text is the one
-    // place a number on screen would be in another language.
-    let units = L10n.shared.active == .fr
-        ? ["o", "Ko", "Mo", "Go", "To", "Po"]
-        : ["B", "KB", "MB", "GB", "TB", "PB"]
+    let units = L10n.shared.byteUnits
     var value = Double(v < 0 ? 0 : v)
     var unit = 0
     while value >= 1000, unit < units.count - 1 { value /= 1000; unit += 1 }
