@@ -147,14 +147,16 @@ extension L10n {
             "Vorher wird nachgefragt, und es lässt sich aus dem Papierkorb zurücklegen.",
         .tipStop:
             "Beendet den Scan hier und zeigt das bisher Gescannte, als unvollständig gekennzeichnet.",
-        .tipPartialFinish: "Scannt alles noch einmal von vorn, diesmal bis zum Ende.",
+        .tipPartialFinish: "Scannt nur die Ordner, die der Scan nicht erreicht hat. Was bereits angezeigt wird, bleibt erhalten.",
         .tipHomeNeedsScan:
             "Arbeitet mit einem Scan. Zuerst die Karte öffnen und scannen; dieses Werkzeug öffnet sich trotzdem und weist darauf hin.",
         .rescanTitle: "Von vorn neu scannen?",
         .rescanConfirm: "Neu scannen",
         .stopScanHint: "Beim Stoppen bleibt das bisher Gescannte erhalten und wird angezeigt.",
         .stoppingScan: "Wird gestoppt …",
-        .partialFinish: "Alles scannen",
+        .partialFinish: "Scan fortsetzen",
+        .resumingScan: "Übrige Ordner werden gescannt …",
+        .tipResumeEffect: "Nichts Angezeigtes wird verworfen; es füllt sich, während der Scan läuft.",
         .partialStatus: "vorzeitig gestoppt – unvollständig",
         .partialNeedsFull:
             "Dafür ist ein vollständiger Scan nötig. Ein Ordner, den der Scan nicht erreicht hat, wirkt leer, daher wären Kopien und Änderungen aus einem gestoppten Scan falsch.",

@@ -144,14 +144,16 @@ extension L10n {
         .tipTrashAsks: "Antes se pide confirmación, y se puede recuperar desde la Papelera.",
         .tipStop:
             "Termina el análisis aquí y muestra lo analizado hasta ahora, marcado como incompleto.",
-        .tipPartialFinish: "Vuelve a analizarlo todo desde el principio, esta vez hasta el final.",
+        .tipPartialFinish: "Analiza solo las carpetas a las que el análisis no llegó. Lo que ya está en pantalla se conserva.",
         .tipHomeNeedsScan:
             "Trabaja sobre un análisis. Primero hay que abrir el mapa del disco y analizar; esto se abre de todos modos y lo indica.",
         .rescanTitle: "¿Volver a analizar desde el principio?",
         .rescanConfirm: "Volver a analizar",
         .stopScanHint: "Al detener, se conserva y se muestra lo analizado hasta ahora.",
         .stoppingScan: "Deteniendo…",
-        .partialFinish: "Analizar todo",
+        .partialFinish: "Continuar el análisis",
+        .resumingScan: "Analizando las carpetas que faltaban…",
+        .tipResumeEffect: "No se descarta nada de lo que hay en pantalla; se completa a medida que avanza el análisis.",
         .partialStatus: "detenido antes de tiempo: incompleto",
         .partialNeedsFull:
             "Esto requiere un análisis completo. Una carpeta a la que el análisis no llegó parece vacía, así que las copias y los cambios calculados a partir de un análisis detenido serían erróneos.",

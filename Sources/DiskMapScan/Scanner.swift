@@ -316,8 +316,15 @@ public final class DiskScanner {
     /// found on disk — so the root normalisation `scan` does, which works in
     /// text and answers "is this a folder, is it inside another target", would
     /// be both lossy and redundant here.
+    ///
+    /// `exclusionRoot` is the scan root this directory sits under, when that
+    /// is not the directory itself. The never-walk list depends on it: under
+    /// "/" the firmlinked paths are the Data volume by another name, so a
+    /// walk that starts at `/usr` has to skip `/usr/local` exactly as the walk
+    /// from "/" would have, or those bytes are counted twice.
     public func scan(subtree root: RawPath, options rawOptions: ScanOptions,
-                     inodes known: InodeSet? = nil) -> ScanResult {
+                     inodes known: InodeSet? = nil,
+                     exclusionRoot: String? = nil) -> ScanResult {
         let store = NodeStore()
         store.roots = [root.display]
         let capacity = rawOptions.expectedNodes ?? 4096
@@ -334,7 +341,8 @@ public final class DiskScanner {
         }
         let inodes = InodeSet(parent: known)
         var stats = scanOne(root: root, into: store, hostNode: host, options: rawOptions,
-                            inodes: inodes, estimate: 0, carry: Carry(), progress: nil)
+                            inodes: inodes, estimate: 0, carry: Carry(), progress: nil,
+                            exclusionRoot: exclusionRoot)
         store.endInterning()
         store.aggregate()
         stats.cancelled = cancelToken.isCancelled
@@ -487,11 +495,12 @@ public final class DiskScanner {
     private func scanOne(root: RawPath, into store: NodeStore, hostNode: Int32,
                          options: ScanOptions, inodes: InodeSet, estimate: Int,
                          carry: Carry,
-                         progress: (@Sendable (ScanProgress) -> Void)?) -> ScanStats {
+                         progress: (@Sendable (ScanProgress) -> Void)?,
+                         exclusionRoot: String? = nil) -> ScanStats {
         var stats = ScanStats()
         // The exclusion list is ASCII system paths and is keyed on whether the
         // root is "/", so the shown form of the root answers exactly.
-        let exclusions = options.excludedPaths(for: root.display)
+        let exclusions = options.excludedPaths(for: exclusionRoot ?? root.display)
 
         var rootStat = stat()
         guard root.withCString({ lstat($0, &rootStat) }) == 0 else { return stats }

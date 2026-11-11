@@ -769,7 +769,7 @@ final class L10n: ObservableObject {
         case tipPreview, tipPreviewEffect, tipCompareVerify, tipApplyEffect, tipTrashOne
         case tipTrashAsks, tipStop, tipPartialFinish, tipHomeNeedsScan
         case rescanTitle, rescanConfirm, stopScanHint, stoppingScan
-        case partialFinish, partialStatus, partialNeedsFull, partialTrashNote, notScannedMark
+        case partialFinish, resumingScan, tipResumeEffect, partialStatus, partialNeedsFull, partialTrashNote, notScannedMark
         case protectedExplain, fdaExplain, unreadableExamples, clonesNote
         case alreadyCovered, forgetFolder
         case whereSpaceIs, whereSpaceIsSubtitle, capacity, used, freeReally, freeFinder
@@ -1023,8 +1023,8 @@ final class L10n: ObservableObject {
             "Önce size sorulur; Çöp Kutusu'ndan geri alınabilir."),
         .tipStop: ("Ends the scan here and shows what has been scanned so far, marked as incomplete.",
             "Taramayı burada bitirir ve o ana kadar tarananı, eksik olduğunu belirterek gösterir."),
-        .tipPartialFinish: ("Scans everything again from the start, this time to the end.",
-            "Her şeyi baştan, bu kez sonuna kadar tarar."),
+        .tipPartialFinish: ("Scans only the folders the scan did not reach. What is already on screen stays.",
+            "Yalnızca taramanın ulaşmadığı klasörleri tarar. Ekranda olan her şey yerinde kalır."),
         .tipHomeNeedsScan: ("Works on a scan. Open the disk map and scan first; this opens anyway and says so.",
             "Bir tarama üzerinde çalışır. Önce disk haritasını açıp tarayın; bu yine de açılır ve bunu söyler."),
         .rescanTitle: ("Scan again from the start?", "Baştan taransın mı?"),
@@ -1032,7 +1032,10 @@ final class L10n: ObservableObject {
         .stopScanHint: ("Stopping keeps what has been scanned so far and shows it.",
                         "Durdurursanız o ana kadar taranan kısım gösterilir."),
         .stoppingScan: ("Stopping…", "Durduruluyor…"),
-        .partialFinish: ("Scan everything", "Tamamını tara"),
+        .partialFinish: ("Continue scanning", "Taramayı sürdür"),
+        .resumingScan: ("Scanning the folders that were left…", "Kalan klasörler taranıyor…"),
+        .tipResumeEffect: ("Nothing on screen is thrown away. It fills in as the scan goes on.",
+                           "Ekrandaki hiçbir şey atılmaz; tarama ilerledikçe tamamlanır."),
         .partialStatus: ("stopped early — incomplete", "yarıda durduruldu — eksik"),
         .partialNeedsFull: ("This needs a complete scan. A folder the scan did not reach looks empty, so copies and changes worked out from a stopped scan would be wrong.",
                             "Bunun için tam tarama gerekir. Taramanın ulaşmadığı klasör boş görünür; yarıda kalmış bir taramadan çıkarılan kopyalar ve değişiklikler yanlış olurdu."),

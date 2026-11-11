@@ -151,14 +151,16 @@ extension L10n {
             "Une confirmation vous est demandée avant, et l’élément peut être récupéré depuis la Corbeille.",
         .tipStop:
             "Arrête l’analyse ici et affiche ce qui a été analysé jusque-là, signalé comme incomplet.",
-        .tipPartialFinish: "Analyse tout de nouveau depuis le début, cette fois jusqu’au bout.",
+        .tipPartialFinish: "Analyse uniquement les dossiers que l’analyse n’a pas atteints. Ce qui est déjà à l’écran est conservé.",
         .tipHomeNeedsScan:
             "Fonctionne sur une analyse. Ouvrez d’abord la carte du disque et lancez l’analyse ; l’outil s’ouvre quand même et le signale.",
         .rescanTitle: "Relancer l’analyse depuis le début ?",
         .rescanConfirm: "Réanalyser",
         .stopScanHint: "Arrêter conserve et affiche ce qui a déjà été analysé.",
         .stoppingScan: "Arrêt en cours…",
-        .partialFinish: "Tout analyser",
+        .partialFinish: "Reprendre l’analyse",
+        .resumingScan: "Analyse des dossiers restants…",
+        .tipResumeEffect: "Rien de ce qui est à l’écran n’est supprimé ; le reste se complète au fil de l’analyse.",
         .partialStatus: "arrêtée avant la fin — incomplète",
         .partialNeedsFull:
             "Il faut pour cela une analyse complète. Un dossier que l’analyse n’a pas atteint semble vide : les copies et les changements déduits d’une analyse interrompue seraient faux.",

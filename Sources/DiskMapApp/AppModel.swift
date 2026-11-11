@@ -816,6 +816,11 @@ final class AppModel: ObservableObject {
     /// running, and the button has to say so instead of taking a second press.
     @Published private(set) var stopping = false
 
+    /// How far carrying on a stopped scan has come, or nil when that is not
+    /// happening. The tree stays on screen and fills in as it goes.
+    @Published private(set) var resuming: LiveTree.ResumeProgress?
+    private var resumeToken: CancelToken?
+
     /// True when the tree on screen is what a stopped scan had reached.
     /// Everything it shows is true and none of it is the whole picture.
     var scanIsPartial: Bool { stats?.cancelled == true }
@@ -1258,6 +1263,96 @@ final class AppModel: ObservableObject {
         // Anything still in flight now speaks for a scan nobody is listening to.
         scanGeneration &+= 1
         stopping = false
+        // A scan being carried on belongs to the tree that is about to go.
+        resumeToken?.cancel()
+        resumeToken = nil
+        resuming = nil
+    }
+
+    // MARK: - Carrying on a scan that was stopped
+
+    /// Walks only the folders the stopped scan never reached. Nothing on
+    /// screen is thrown away, so there is nothing to ask about first.
+    func resumeScan() {
+        guard let tree, scanIsPartial, resuming == nil else { return }
+        let token = CancelToken()
+        resumeToken = token
+        resuming = LiveTree.ResumeProgress(done: 0, total: stats?.unscannedDirectories ?? 0,
+                                           path: "")
+        let threads = min(12, ProcessInfo.processInfo.activeProcessorCount)
+        let report: @Sendable (LiveTree.ResumeProgress) -> Void = { [weak self] step in
+            Task { @MainActor in
+                guard let self, self.resumeToken === token else { return }
+                self.resuming = step
+            }
+        }
+        let finish: @Sendable () -> Void = { [weak self] in
+            Task { @MainActor in self?.resumeEnded(tree, token) }
+        }
+        Task.detached(priority: .userInitiated) {
+            tree.resumeScan(cancel: token, threadCount: threads, progress: report)
+            finish()
+        }
+    }
+
+    /// Stops carrying on. What was added so far stays, and the rest stays
+    /// marked as not scanned.
+    func stopResuming() { resumeToken?.cancel() }
+
+    /// The walk has ended — finished, or stopped again. Either way the tree
+    /// knows more than it did, and may now be whole.
+    func resumeEnded(_ live: LiveTree, _ token: CancelToken) {
+        guard tree === live, resumeToken === token else { return }
+        resumeToken = nil
+        resuming = nil
+        stats = live.stats
+        refreshVolume()
+        describeScan(of: live)
+        hasFullDiskAccess = FileActions.hasFullDiskAccess()
+        rebuild()
+        // Copies and changes were held back while the tree was partial; this
+        // is where they are first worked out, if it no longer is.
+        if openTabs.contains(.changes), !scanIsPartial {
+            report { try changes.loadHistory(tree: live) }
+        }
+        refreshLiveViews()
+    }
+
+    /// What depends on how much of the disk the tree covers: the accounting
+    /// against the volume, the stored record of the scan, and whether a
+    /// comparison may be answered from it.
+    private func describeScan(of live: LiveTree) {
+        let found = live.stats
+        if let v = volume {
+            reconciliation = Reconciliation(
+                volumeUsed: v.used,
+                scannedPhysical: found.totalPhysical,
+                datalessLogical: found.datalessLogical,
+                hardlinkDuplicateLogical: found.hardlinkDuplicateLogical,
+                unreadableDirectories: found.unreadableDirectories,
+                snapshotCount: Snapshots.list(volume: "/").count,
+                scanRootIsWholeVolume: RootSet.coversWholeVolume(live.roots))
+        }
+        // Half a disk is not a record of the disk: stored, it would make the
+        // next full scan look as though everything had doubled.
+        if !found.cancelled { recordDigest(of: live) }
+        // A comparison of two folders that are already in this scan can be
+        // answered from it. Wired here rather than asked for later, because the
+        // comparison runs off the main thread and must close over the tree
+        // rather than over anything on a screen.
+        //
+        // Not from a scan that was stopped early: a folder it did not finish
+        // would be compared as though the missing half were not there.
+        if found.cancelled {
+            compare.alreadyScanned = nil
+        } else {
+            compare.alreadyScanned = { path in
+                guard case .success(let reused) = live.withStore({
+                    ScanReuse.offer($0, folder: path, watching: live.liveUpdatesActive)
+                }) else { return nil }
+                return reused
+            }
+        }
     }
 
     /// Stop the running scan and keep what it has found so far.
@@ -1334,16 +1429,6 @@ final class AppModel: ObservableObject {
         session.adopt(live)
         stats = live.stats
         refreshVolume()
-        if let v = volume {
-            reconciliation = Reconciliation(
-                volumeUsed: v.used,
-                scannedPhysical: live.stats.totalPhysical,
-                datalessLogical: live.stats.datalessLogical,
-                hardlinkDuplicateLogical: live.stats.hardlinkDuplicateLogical,
-                unreadableDirectories: live.stats.unreadableDirectories,
-                snapshotCount: Snapshots.list(volume: "/").count,
-                scanRootIsWholeVolume: RootSet.coversWholeVolume(live.roots))
-        }
         session.buildRootNames(live.roots)
         rejectedRoots = live.rejectedRoots
         // The startup disk is two volumes but one physical disk, so the
@@ -1353,28 +1438,11 @@ final class AppModel: ObservableObject {
         live.onChange = { [weak self] in
             Task { @MainActor in self?.treeChanged() }
         }
-        // Half a disk is not a record of the disk: stored, it would make the
-        // next full scan look as though everything had doubled.
-        if !live.stats.cancelled { recordDigest(of: live) }
         live.startWatching()
         liveActive = live.liveUpdatesActive
-        // A comparison of two folders that are already in this scan can be
-        // answered from it. Wired here rather than asked for later, because the
-        // comparison runs off the main thread and must close over the tree
-        // rather than over anything on a screen.
-        //
-        // Not from a scan that was stopped early: a folder it did not finish
-        // would be compared as though the missing half were not there.
-        if live.stats.cancelled {
-            compare.alreadyScanned = nil
-        } else {
-            compare.alreadyScanned = { path in
-                guard case .success(let reused) = live.withStore({
-                    ScanReuse.offer($0, folder: path, watching: live.liveUpdatesActive)
-                }) else { return nil }
-                return reused
-            }
-        }
+        // After watching has begun: whether a comparison may be answered from
+        // the tree depends on it.
+        describeScan(of: live)
         hasFullDiskAccess = FileActions.hasFullDiskAccess()
         map.openAtTheRoot(of: live)
         // Everything that names a node from the tree being replaced, dropped

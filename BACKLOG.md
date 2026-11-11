@@ -29,12 +29,10 @@ nine days of work sat in `build/` unseen.
 | 10 | Largest and Copies go blank and refill by themselves | done | rows stay while recomputing; refreshes rest in proportion to their cost |
 | 11 | Tips on controls, every screen | done | `Tip.swift`; says what a control means and what it costs |
 | 12 | Rescan starts with no warning | done | asks first; so does a folder dropped on a finished scan |
-| 13 | Stopping a scan shows what it reached | done | partial tree, marked; copies, changes and comparison reuse held back |
+| 13 | Stopping a scan shows what it reached | done | partial tree, marked; copies, changes and comparison reuse held back; *Continue scanning* walks only what was left (`LiveTree.resumeScan`) |
 
 Left open by this round:
 
-- **Resume a stopped scan.** *Scan everything* starts over; walking only the
-  folders marked not-scanned would finish it instead.
 - **Byte units are not localised** (French expects "Go", not "GB").
 - None of this has been seen in the installed app, only in offscreen renders
   and tests.

@@ -101,13 +101,27 @@ struct MapTool: View {
         HStack(spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(Palette.purgeable(scheme))
-            Text(loc.partialBanner(model.stats?.unscannedDirectories ?? 0))
-                .font(.system(size: 12))
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 8)
-            Button(loc[.partialFinish]) { model.requestRescan() }.controlSize(.small)
-                .tip(loc[.partialFinish], loc[.tipPartialFinish],
-                     effect: .caution(loc[.tipRescanEffect]))
+            if let step = model.resuming {
+                // The rest is being walked. The tree stays on screen and fills
+                // in, so this says how far along it is and how to stop.
+                ProgressView(value: Double(step.done), total: Double(max(step.total, 1)))
+                    .frame(width: 120)
+                Text("\(loc[.resumingScan])  \(step.done) / \(step.total)")
+                    .font(.system(size: 12)).lineLimit(1)
+                Text(step.path).font(.system(size: 10)).foregroundStyle(.tertiary)
+                    .lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 8)
+                Button(loc[.cancelScan]) { model.stopResuming() }.controlSize(.small)
+                    .tip(loc[.cancelScan], loc[.tipStop], effect: .safe(loc[.tipOnlyView]))
+            } else {
+                Text(loc.partialBanner(model.stats?.unscannedDirectories ?? 0))
+                    .font(.system(size: 12))
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Button(loc[.partialFinish]) { model.resumeScan() }.controlSize(.small)
+                    .tip(loc[.partialFinish], loc[.tipPartialFinish],
+                         effect: .safe(loc[.tipResumeEffect]))
+            }
         }
         .padding(.horizontal, 12).padding(.vertical, 7)
         .background(Palette.purgeable(scheme).opacity(0.12))

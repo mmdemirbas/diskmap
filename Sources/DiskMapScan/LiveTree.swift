@@ -14,7 +14,11 @@ public final class LiveTree: @unchecked Sendable {
     /// The same, as bytes, made once: every event is checked against them.
     private let rootPaths: [RawPath]
     public var rootPath: String { roots.first ?? "" }
-    public private(set) var stats: ScanStats
+    /// What the scan counted. Read under the lock: it was fixed for the life
+    /// of the tree until a stopped scan could be carried on, which adds to it
+    /// from another thread.
+    public var stats: ScanStats { lock.lock(); defer { lock.unlock() }; return _stats }
+    private var _stats: ScanStats
     private var store: NodeStore
     private let lock = NSRecursiveLock()
     private var watcher: FileSystemWatcher?
@@ -114,7 +118,7 @@ public final class LiveTree: @unchecked Sendable {
 
     public init(result: ScanResult) {
         self.store = result.store
-        self.stats = result.stats
+        self._stats = result.stats
         self.roots = result.roots
         self.rootPaths = result.roots.map(RawPath.init)
         self.rejectedRoots = result.rejectedRoots
@@ -604,7 +608,8 @@ public final class LiveTree: @unchecked Sendable {
             // Against the tree's own inode table, so a link in here to bytes
             // the tree already counts is flagged and not counted again.
             freshSubtrees[e.name] = DiskScanner().scan(subtree: path.appending(e.name),
-                                                       options: options, inodes: inodes)
+                                                       options: options, inodes: inodes,
+                                                       exclusionRoot: owningRoot(of: path))
         }
 
         // Phase C: commit. Re-read the node, since the tree may have moved on.
@@ -657,6 +662,8 @@ public final class LiveTree: @unchecked Sendable {
                     unresolvedInodes.insert(InodeRef(device: device, id: wasInode))
                 }
             }
+            // Listed just now, so it is no longer a folder nobody looked in.
+            store.flags[Int(node)] &= ~NodeFlags.notScanned.rawValue
             guard delta != 0 || deltaPhysical != 0 || touched else { return false }
             // Counted as a resize only when something actually resized; this is
             // the number the flush interval is tuned against.
@@ -708,6 +715,12 @@ public final class LiveTree: @unchecked Sendable {
             if isDir && !e.flags.contains(.symlink) {
                 if let old = existing[e.name], store.isDirectory(old) {
                     store.reattach(oldNode: old, to: newID)   // keep the subtree
+                    // And keep the fact that nobody has looked inside it. The
+                    // new row's flags come from the listing, which cannot know
+                    // that; without this a folder a stopped scan never opened
+                    // turned into an ordinary empty one the first time its
+                    // parent was relisted.
+                    store.flags[Int(newID)] |= store.flags[Int(old)] & NodeFlags.notScanned.rawValue
                     reused.insert(old)
                 } else if let sub = freshSubtrees[e.name] {
                     store.totalLogical[Int(newID)] = sub.store.totalLogical[0]
@@ -738,6 +751,8 @@ public final class LiveTree: @unchecked Sendable {
         }
         store.firstChild[Int(node)] = base
         store.childCount[Int(node)] = Int32(entries.count)
+        // Every entry was just listed and every new folder walked.
+        store.flags[Int(node)] &= ~NodeFlags.notScanned.rawValue
         store.totalLogical[Int(node)] = newLogical
         store.totalPhysical[Int(node)] = newPhysical
         store.propagate(from: node, logical: newLogical - oldLogical, physical: newPhysical - oldPhysical)
@@ -748,6 +763,139 @@ public final class LiveTree: @unchecked Sendable {
         entriesSinceFlush += entries.count
         scannedSinceFlush += freshSubtrees.count
         return true
+    }
+
+    // MARK: - Carrying on a scan that was stopped
+
+    /// The scan root a path sits under, for the never-walk list.
+    private func owningRoot(of path: RawPath) -> String? {
+        zip(roots, rootPaths)
+            .filter { $0.1 == path || path.bytes.starts(with: $0.1.bytes) }
+            .max { $0.1.bytes.count < $1.1.bytes.count }?.0
+    }
+
+    /// How far a resumed scan has come: folders walked out of those that were
+    /// waiting, and the one being walked now.
+    public struct ResumeProgress: Sendable, Equatable {
+        public var done: Int
+        public var total: Int
+        public var path: String
+
+        public init(done: Int, total: Int, path: String) {
+            self.done = done
+            self.total = total
+            self.path = path
+        }
+    }
+
+    /// Walks every folder a stopped scan never opened, and adds what it finds
+    /// to this tree.
+    ///
+    /// A stopped scan drains its queue and marks what was on it, so the tree
+    /// knows exactly which folders are unknown. Each is walked the way a
+    /// folder that has just appeared is walked during a live update — into a
+    /// store of its own, against the tree's inode table, then grafted in under
+    /// the lock — so nothing already measured is read again and the tree stays
+    /// usable throughout.
+    ///
+    /// Stopping this is the same as stopping a scan: the walk in progress
+    /// marks what it did not reach, those marks come in with the graft, and
+    /// the tree is still a partial one that can be carried on again.
+    ///
+    /// Blocks until done; call it off the main thread.
+    public func resumeScan(cancel: CancelToken, threadCount: Int,
+                           progress: (@Sendable (ResumeProgress) -> Void)? = nil) {
+        let began = Date()
+        lock.lock()
+        var waiting: [(node: Int32, path: RawPath)] = []
+        for i in 0..<store.count where store.flags[i] & NodeFlags.notScanned.rawValue != 0 {
+            let node = Int32(i)
+            if isLive(node) { waiting.append((node, store.pathBytes(node))) }
+        }
+        lock.unlock()
+
+        for (index, item) in waiting.enumerated() {
+            if cancel.isCancelled { break }
+            progress?(ResumeProgress(done: index, total: waiting.count, path: item.path.display))
+            var options = ScanOptions(rootPath: item.path.display)
+            options.threadCount = threadCount
+            // Not the volume's inode count: this is one folder of it. The
+            // arrays grow by themselves when the folder turns out to be large.
+            options.expectedNodes = 1 << 16
+            let sub = DiskScanner(cancel: cancel).scan(subtree: item.path, options: options,
+                                                       inodes: inodes,
+                                                       exclusionRoot: owningRoot(of: item.path))
+            let callback = commitResumed(sub, at: item.node)
+            callback?()
+        }
+
+        lock.lock()
+        var left = 0
+        for i in 0..<store.count where store.flags[i] & NodeFlags.notScanned.rawValue != 0 {
+            if isLive(Int32(i)) { left += 1 }
+        }
+        _stats.unscannedDirectories = left
+        _stats.cancelled = left > 0
+        _stats.totalLogical = store.totalLogical[0]
+        _stats.totalPhysical = store.totalPhysical[0]
+        _stats.elapsed += Date().timeIntervalSince(began)
+        let callback = onChange
+        lock.unlock()
+        progress?(ResumeProgress(done: waiting.count - left, total: waiting.count, path: ""))
+        callback?()
+    }
+
+    /// Puts one resumed folder's contents into the tree. Returns the change
+    /// callback to run once the lock is released, or nil if nothing changed.
+    private func commitResumed(_ sub: ScanResult, at node: Int32) -> (@Sendable () -> Void)? {
+        lock.lock(); defer { lock.unlock() }
+        // The tree may have moved on while the folder was being walked: the
+        // folder deleted, or listed by a live update that got there first.
+        guard node < Int32(store.count), isLive(node),
+              store.flagSet(node).contains(.notScanned) else { return nil }
+        let found = NodeFlags(rawValue: sub.store.flags[0])
+        // Stopped before this folder was opened: it is exactly as unknown as
+        // it was, and stays marked.
+        guard !found.contains(.notScanned) else { return nil }
+
+        let oldLogical = store.totalLogical[Int(node)]
+        let oldPhysical = store.totalPhysical[Int(node)]
+        var gone: [Int32] = []
+        for c in store.children(node) where !store.flagSet(c).contains(.removed) {
+            store.flags[Int(c)] |= NodeFlags.removed.rawValue
+            gone.append(c)
+        }
+        store.childCount[Int(node)] = 0
+        store.totalLogical[Int(node)] = sub.store.totalLogical[0]
+        store.totalPhysical[Int(node)] = sub.store.totalPhysical[0]
+        let base = store.graft(sub.store, under: node)
+        if base >= 0 {
+            for ref in inodes.absorb(sub.inodes, offset: base - 1) {
+                unresolvedInodes.insert(InodeRef(device: ref.device, id: ref.id))
+            }
+        }
+        store.flags[Int(node)] &= ~NodeFlags.notScanned.rawValue
+        if found.contains(.unreadable) { store.flags[Int(node)] |= NodeFlags.unreadable.rawValue }
+        store.propagate(from: node, logical: store.totalLogical[Int(node)] - oldLogical,
+                        physical: store.totalPhysical[Int(node)] - oldPhysical)
+        for c in gone { handOverKeptBytes(under: c) }
+
+        // Counts add up; the three that describe the whole tree are settled
+        // once, at the end, from the tree itself.
+        var counted = sub.stats
+        counted.totalLogical = 0
+        counted.totalPhysical = 0
+        counted.unscannedDirectories = 0
+        counted.cancelled = false
+        counted.elapsed = 0
+        let wasCancelled = _stats.cancelled
+        _stats.merge(counted)
+        _stats.cancelled = wasCancelled
+
+        changes += 1
+        lastChange = Date()
+        scheduleSettling()
+        return onChange
     }
 
     /// The directory is gone: drop its whole contribution from the ancestors.

@@ -343,7 +343,14 @@ struct NeedsFullScan: View {
                 .font(.system(size: 24)).foregroundStyle(Palette.purgeable(scheme))
             Text(loc[.partialNeedsFull]).font(.callout).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center).frame(maxWidth: 420)
-            Button(loc[.partialFinish]) { model.requestRescan() }
+            if model.resuming != nil {
+                ProgressView().controlSize(.small)
+                Text(loc[.resumingScan]).font(.caption).foregroundStyle(.secondary)
+            } else {
+                Button(loc[.partialFinish]) { model.resumeScan() }
+                    .tip(loc[.partialFinish], loc[.tipPartialFinish],
+                         effect: .safe(loc[.tipResumeEffect]))
+            }
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

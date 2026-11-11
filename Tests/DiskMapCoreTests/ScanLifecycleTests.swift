@@ -169,6 +169,150 @@ final class ScanLifecycleTests: XCTestCase {
         XCTAssertTrue(result.store.flagSet(0).contains(.notScanned))
     }
 
+    // MARK: - Carrying on a scan that was stopped
+
+    /// A full scan with one folder turned back into what a stopped scan would
+    /// have left: marked, childless, and its bytes out of every total above.
+    private func partial(forgetting name: String) throws -> (tree: LiveTree, whole: ScanStats) {
+        let result = DiskScanner().scan(ScanOptions(rootPath: root.path))
+        let store = result.store
+        let node = try XCTUnwrap(store.find(path: root.appendingPathComponent(name).path))
+        let (logical, physical) = (store.totalLogical[Int(node)], store.totalPhysical[Int(node)])
+        store.childCount[Int(node)] = 0
+        store.totalLogical[Int(node)] = 0
+        store.totalPhysical[Int(node)] = 0
+        store.propagate(from: node, logical: -logical, physical: -physical)
+        store.flags[Int(node)] |= NodeFlags.notScanned.rawValue
+        var stats = result.stats
+        stats.cancelled = true
+        stats.unscannedDirectories = 1
+        stats.totalLogical = store.totalLogical[0]
+        stats.totalPhysical = store.totalPhysical[0]
+        let tree = LiveTree(result: ScanResult(store: store, stats: stats, roots: result.roots,
+                                               rejectedRoots: [], inodes: result.inodes))
+        return (tree, result.stats)
+    }
+
+    /// Carrying on walks what was left and nothing else, and ends with the
+    /// tree a full scan would have produced.
+    func testCarryingOnFillsInWhatTheStoppedScanNeverReached() throws {
+        let (tree, whole) = try partial(forgetting: "a")
+        XCTAssertNil(tree.withStore { $0.find(path: self.root.appendingPathComponent("a/one.bin").path) })
+
+        tree.resumeScan(cancel: CancelToken(), threadCount: 2)
+
+        let stats = tree.stats
+        XCTAssertFalse(stats.cancelled)
+        XCTAssertEqual(stats.unscannedDirectories, 0)
+        XCTAssertEqual(stats.totalLogical, whole.totalLogical)
+        XCTAssertEqual(stats.totalPhysical, whole.totalPhysical)
+        tree.withStore { store in
+            XCTAssertEqual(store.totalLogical[0], whole.totalLogical)
+            guard let folder = store.find(path: self.root.appendingPathComponent("a").path) else {
+                return XCTFail("the folder is not in the tree")
+            }
+            XCTAssertFalse(store.flagSet(folder).contains(.notScanned))
+            XCTAssertEqual(store.totalLogical[Int(folder)], 500_000)
+            XCTAssertNotNil(store.find(path: self.root.appendingPathComponent("a/one.bin").path))
+            XCTAssertNotNil(store.find(path: self.root.appendingPathComponent("two.bin").path),
+                            "what was already measured did not survive")
+        }
+    }
+
+    /// A scan stopped before it opened anything can be carried on from the
+    /// root itself.
+    func testCarryingOnFromAScanStoppedBeforeItStarted() throws {
+        let stopped = DiskScanner()
+        stopped.cancelToken.cancel()
+        let tree = LiveTree(result: stopped.scan(ScanOptions(rootPath: root.path)))
+        let whole = DiskScanner().scan(ScanOptions(rootPath: root.path)).stats
+
+        tree.resumeScan(cancel: CancelToken(), threadCount: 2)
+
+        XCTAssertFalse(tree.stats.cancelled)
+        XCTAssertEqual(tree.stats.totalLogical, whole.totalLogical)
+        XCTAssertEqual(tree.stats.files, whole.files)
+    }
+
+    /// The real thing rather than a constructed one: a walk of a large system
+    /// folder stopped part-way, carried on, and held to what an uninterrupted
+    /// walk of the same folder finds.
+    func testAWalkStoppedPartWayAndCarriedOnMatchesOneThatWasNot() throws {
+        let folder = "/usr/share"
+        let whole = DiskScanner().scan(ScanOptions(rootPath: folder))
+        try XCTSkipUnless(whole.stats.files > 5_000, "not enough there to stop part-way through")
+
+        let scanner = DiskScanner()
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.01) { scanner.cancelToken.cancel() }
+        let stopped = scanner.scan(ScanOptions(rootPath: folder))
+        try XCTSkipUnless(stopped.stats.unscannedDirectories > 0,
+                          "the walk finished before it could be stopped")
+        XCTAssertLessThan(stopped.stats.files, whole.stats.files)
+
+        let tree = LiveTree(result: stopped)
+        tree.resumeScan(cancel: CancelToken(), threadCount: 4)
+
+        let stats = tree.stats
+        XCTAssertFalse(stats.cancelled)
+        XCTAssertEqual(stats.unscannedDirectories, 0)
+        XCTAssertEqual(stats.files, whole.stats.files)
+        XCTAssertEqual(stats.directories, whole.stats.directories)
+        XCTAssertEqual(stats.totalLogical, whole.stats.totalLogical)
+        XCTAssertEqual(stats.totalPhysical, whole.stats.totalPhysical)
+        print("resume check: stopped at \(stopped.stats.files) of \(whole.stats.files) files, "
+              + "\(stopped.stats.unscannedDirectories) folders left")
+    }
+
+    /// Stopped again before it got anywhere, the tree is still a partial one
+    /// and still says which folder it knows nothing about.
+    func testCarryingOnCanItselfBeStopped() throws {
+        let (tree, _) = try partial(forgetting: "a")
+        let token = CancelToken()
+        token.cancel()
+
+        tree.resumeScan(cancel: token, threadCount: 2)
+
+        XCTAssertTrue(tree.stats.cancelled)
+        XCTAssertEqual(tree.stats.unscannedDirectories, 1)
+    }
+
+    /// The parent of a folder nobody opened is relisted — a file appears
+    /// beside it. The folder is still one nobody opened.
+    func testAFolderNobodyOpenedStaysMarkedWhenItsParentIsRelisted() throws {
+        let (tree, _) = try partial(forgetting: "a")
+        try Data(count: 10).write(to: root.appendingPathComponent("three.bin"))
+        tree.refresh(directory: root.path)
+
+        let flagged = tree.withStore { store -> Bool in
+            guard let folder = store.find(path: self.root.appendingPathComponent("a").path)
+            else { return false }
+            return store.flagSet(folder).contains(.notScanned)
+        }
+        XCTAssertTrue(flagged, "the folder turned into an ordinary empty one")
+    }
+
+    /// In the app: carrying on ends with a scan that is no longer partial, and
+    /// the things held back on a partial one are wired again.
+    func testTheAppCarriesOnAndStopsBeingPartial() throws {
+        let (tree, whole) = try partial(forgetting: "a")
+        let model = AppModel()
+        model.adopt(tree)
+        XCTAssertTrue(model.scanIsPartial)
+        XCTAssertNil(model.compare.alreadyScanned)
+
+        model.resumeScan()
+        XCTAssertNotNil(model.resuming)
+        let deadline = Date().addingTimeInterval(10)
+        while model.resuming != nil, Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
+
+        XCTAssertNil(model.resuming)
+        XCTAssertFalse(model.scanIsPartial)
+        XCTAssertEqual(model.stats?.totalLogical, whole.totalLogical)
+        XCTAssertNotNil(model.compare.alreadyScanned)
+    }
+
     /// Scanning again from a finished scan asks first; from nothing it starts.
     func testScanningAgainAsksOnlyWhenThereIsAScanToLose() throws {
         let model = ready()
