@@ -93,6 +93,7 @@ struct FindView: View {
             }
             Spacer(minLength: 8)
             Button(loc[.showIt]) { model.focus(item) }
+                .tip(loc[.tipShowIt])
                 .controlSize(.small)
         }
         .padding(.horizontal, 16).padding(.vertical, 6)

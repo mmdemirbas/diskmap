@@ -157,6 +157,7 @@ struct CleanupView: View {
                 .controlSize(.small)
         } else {
             Button(loc[.reviewItems]) { model.review(suggestion) }
+                .tip(loc[.reviewItems], loc[.tipReview], effect: .safe(loc[.tipTicksOnly]))
                 .controlSize(.small)
         }
     }
@@ -167,6 +168,7 @@ struct CleanupView: View {
                 .font(.system(size: 11)).foregroundStyle(.secondary)
             Spacer()
             Button(loc[.exclusions]) { model.showExclusions = true }
+                .tip(loc[.tipExclusions])
                 .buttonStyle(.borderless).controlSize(.small)
             Button(loc[.close]) { model.close(.space) }
                 .keyboardShortcut(.cancelAction)

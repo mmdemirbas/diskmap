@@ -144,7 +144,33 @@ enum OffscreenRenderer {
                 model.search.runSynchronously(in: tree)
             }
         }
-        if env["DISKMAP_SHEET"] == "reconciliation", let v = model.targetedVolumes.first {
+        if env["DISKMAP_SHEET"] == "tips" {
+            // A tip lives in a floating panel that only a pointer can summon,
+            // so the cards are laid out here to be looked at: one of each
+            // shape — a key, a caution, a plain line.
+            let loc = L10n.shared
+            let tips = [
+                Tip(title: loc[.tipSizeMetric],
+                    rows: [Tip.Row(color: Palette.used(scheme), loc[.onDisk], loc[.tipOnDisk]),
+                           Tip.Row(color: Palette.purgeable(scheme), loc[.apparent], loc[.tipApparent])],
+                    effect: .safe(loc[.tipOnlyView])),
+                Tip(title: loc[.rescan], text: loc[.tipRescan],
+                    effect: .caution(loc[.tipRescanEffect])),
+                Tip(title: "Macintosh HD", text: loc[.tipDiskRow],
+                    rows: [Tip.Row(color: Palette.used(scheme), loc[.inUse], loc[.tipBarUsed]),
+                           Tip.Row(color: Palette.purgeable(scheme), loc[.purgeable], loc[.tipBarPurgeable]),
+                           Tip.Row(color: Palette.free(scheme), loc[.free], loc[.tipBarFree])],
+                    effect: .safe(loc[.tipOnlyView])),
+                Tip(text: loc[.tipUndo]),
+            ]
+            view = AnyView(HStack(alignment: .top, spacing: 16) {
+                ForEach(Array(tips.enumerated()), id: \.offset) { _, tip in TipCard(tip: tip) }
+            }
+            .padding(20)
+            .frame(width: width, height: height, alignment: .topLeading)
+            .background(Color(nsColor: .controlBackgroundColor))
+            .environment(\.colorScheme, scheme))
+        } else if env["DISKMAP_SHEET"] == "reconciliation", let v = model.targetedVolumes.first {
             // The one screen whose whole job is to be understood at a glance,
             // and the one that cannot be seen through the window it sits over.
             view = AnyView(ReconciliationSheet(volume: v,

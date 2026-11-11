@@ -191,7 +191,7 @@ struct DockView<Item: DockItem, Content: View, Footer: View>: View {
                 // pane instead of bringing it forward.
                 .allowsHitTesting(active && pane.isClosable)
                 .onTapGesture { if active, pane.isClosable { actions.close(pane) } }
-                .help(loc[.closePane])
+                .tip(loc[.closePane])
                 .accessibilityHidden(!(active && pane.isClosable))
         }
         .foregroundStyle(active ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
@@ -219,7 +219,7 @@ struct DockView<Item: DockItem, Content: View, Footer: View>: View {
                     actions.move(pane, target.leaf, target.edge, target.index)
                 }
         )
-        .help(loc[.dragToRearrange])
+        .tip(loc[pane.key], loc[.dragToRearrange])
     }
 
     /// Adds a pane that is not on screen anywhere, into this group.
@@ -243,7 +243,7 @@ struct DockView<Item: DockItem, Content: View, Footer: View>: View {
         // goes moves the whole row of tabs under the pointer.
         .disabled(missing.isEmpty)
         .opacity(missing.isEmpty ? 0.3 : 1)
-        .help(loc[.addPane])
+        .tip(loc[.addPane])
     }
 
     // MARK: - Dragging one somewhere else

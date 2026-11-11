@@ -55,7 +55,9 @@ struct StartView: View {
                 Button(loc[.addHome]) { model.addTargets([homeFolder]) }
                     .controlSize(.mini)
                     .disabled(model.addedFolders.contains(homeFolder.path))
+                    .tip(loc[.tipAddFolder])
                 Button(loc[.addMore]) { model.chooseFolders() }.controlSize(.mini)
+                    .tip(loc[.tipAddFolder])
             })
             Divider()
             // One shape, always. Ticking a disk can absorb a folder that was
@@ -140,6 +142,7 @@ struct StartView: View {
         .contentShape(Rectangle())
         .onTapGesture { model.toggle(volume) }
         .accessibilityElement(children: .combine)
+        .tip(volume.name, loc[.tipDiskRow], rows: capacityRows, effect: .safe(loc[.tipOnlyView]))
     }
 
     /// The same three bands as the capacity bar above a finished scan, in the
@@ -164,6 +167,13 @@ struct StartView: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 3))
         }
+    }
+
+    /// The three bands of a disk's bar, each with what it means.
+    private var capacityRows: [Tip.Row] {
+        [Tip.Row(color: Palette.used(scheme), loc[.inUse], loc[.tipBarUsed]),
+         Tip.Row(color: Palette.purgeable(scheme), loc[.purgeable], loc[.tipBarPurgeable]),
+         Tip.Row(color: Palette.free(scheme), loc[.free], loc[.tipBarFree])]
     }
 
     /// What the three colours of a disk's bar mean, said once above them.
@@ -204,12 +214,12 @@ struct StartView: View {
                 Image(systemName: "xmark.circle.fill").font(.system(size: 11))
                     .foregroundStyle(.tertiary)
             }
-            .buttonStyle(.plain).help(loc[.forgetFolder])
+            .buttonStyle(.plain).tip(loc[.forgetFolder])
         }
         .padding(.horizontal, 12).padding(.vertical, 5)
         .contentShape(Rectangle())
         .onTapGesture { model.toggle(folder: path) }
-        .help(covered.map { loc.coveredBy($0) } ?? "")
+        .tip(covered.map { loc.coveredBy($0) } ?? "")
     }
 
     private var emptyFolders: some View {
@@ -258,6 +268,7 @@ struct StartView: View {
         .keyboardShortcut(.defaultAction).controlSize(.large)
         .disabled(!model.canScan)
         .frame(width: 240)
+        .tip(loc[.tipScan], "", effect: .safe(loc[.tipScanEffect]))
     }
 
     private var accessWarning: some View {

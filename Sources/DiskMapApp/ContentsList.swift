@@ -168,7 +168,7 @@ private struct RowView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(row.isExpanded ? L10n.shared[.collapseFolder] : L10n.shared[.expandFolder])
+            .tip(row.isExpanded ? L10n.shared[.collapseFolder] : L10n.shared[.expandFolder])
         } else {
             Color.clear.frame(width: 12, height: 12)
         }
@@ -197,7 +197,7 @@ private struct RowView: View {
     @ViewBuilder private var badges: some View {
         if row.flags.contains(.dataless) {
             Image(systemName: "icloud").font(.system(size: 9)).foregroundStyle(.tertiary)
-                .help(L10n.shared[.icloudZero])
+                .tip(L10n.shared[.icloudZero])
         }
         if row.flags.contains(.hardlinkDuplicate) {
             Image(systemName: "link").font(.system(size: 9)).foregroundStyle(.tertiary)
@@ -205,12 +205,12 @@ private struct RowView: View {
         if row.flags.contains(.unreadable) {
             Image(systemName: "lock.fill").font(.system(size: 9))
                 .foregroundStyle(Palette.warning(scheme))
-                .help(L10n.shared[.unreadableMark])
+                .tip(L10n.shared[.unreadableMark])
         }
         if row.flags.contains(.notScanned) {
             Image(systemName: "questionmark.circle.fill").font(.system(size: 9))
                 .foregroundStyle(Palette.purgeable(scheme))
-                .help(L10n.shared[.notScannedMark])
+                .tip(L10n.shared[.notScannedMark])
         }
     }
 
@@ -321,7 +321,7 @@ struct DetailsPanel: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1, reservesSpace: true)
                 .truncationMode(.tail)
-                .help(model.selectedContent?.indexed == false ? loc[.notIndexedHelp] : "")
+                .tip(model.selectedContent?.indexed == false ? loc[.notIndexedHelp] : "")
             Spacer(minLength: 0)
         }
     }
@@ -345,7 +345,7 @@ struct DetailsPanel: View {
                     .foregroundStyle(.secondary)
                     .opacity(flagged ? 1 : 0)
                     .accessibilityHidden(!flagged)
-                    .help(loc[.apparentMismatch])
+                    .tip(loc[.apparentMismatch])
             }
             // Reserved rather than merely present: a line box sized by the
             // glyphs in it is two points shorter for a dash than for digits,
@@ -386,17 +386,17 @@ struct DetailsPanel: View {
             Button { if let item { model.reveal(item.node) } } label: {
                 label(loc[.reveal], "arrow.right.circle", shown: words != .none)
             }
-            .help(loc[.revealInFinder])
+            .tip(loc[.revealInFinder])
             .disabled(item == nil)
             Button { if let item { model.quickLook(item.node) } } label: {
                 label(loc[.quickLook], "eye", shown: words == .all)
             }
-            .help(loc[.quickLook] + " (Space)")
+            .tip(loc[.quickLook] + " (Space)")
             .disabled(item == nil)
             Button(role: .destructive) { if let item { model.requestTrash(item.node) } } label: {
                 label(loc[.trash], "trash", shown: words != .none)
             }
-            .help(loc[.moveToTrash])
+            .tip(loc[.moveToTrash], loc[.tipTrashOne], effect: .caution(loc[.tipTrashAsks]))
             .disabled(item == nil)
         }
         .fixedSize()

@@ -70,7 +70,7 @@ struct Legend: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(picked ? loc[.legendShowAll] : loc.legendHighlight(label))
+        .tip(picked ? loc[.legendShowAll] : loc.legendHighlight(label))
         .fixedSize()
     }
 }

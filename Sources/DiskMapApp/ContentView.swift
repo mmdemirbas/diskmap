@@ -111,6 +111,7 @@ struct ScanningView: View {
             Button(stopping ? loc[.stoppingScan] : loc[.cancelScan], action: onCancel)
                 .controlSize(.small).padding(.top, 4)
                 .disabled(stopping)
+                .tip(loc[.cancelScan], loc[.tipStop], effect: .safe(loc[.tipOnlyView]))
             // Said before the button is pressed: stopping is not losing.
             Text(loc[.stopScanHint]).font(.caption).foregroundStyle(.tertiary)
             Spacer()

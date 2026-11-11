@@ -534,6 +534,18 @@ final class L10n: ObservableObject {
         case filterByContent, askingTheIndex, indexHasNothingHere
         case needsAScan, chooseWhatToScan, copiesSubtitle
         case startOverTitle, startOverBody, startOverConfirm
+        // What a control says about itself under the pointer. See `Tip`.
+        case tipFilter, tipColourBy, tipColourType, tipColourAge, tipSizeMetric
+        case tipOnDisk, tipApparent, tipOnlyView, tipNewScan, tipNewScanEffect
+        case tipRescan, tipRescanEffect, tipSettings, tipOpensBeside, tipWatchOn
+        case tipWatchOff, tipUndo, tipUnreadable, tipDiskRow, tipBarUsed
+        case tipBarPurgeable, tipBarFree, tipScan, tipScanEffect, tipAddFolder
+        case tipVerify, tipReadsOnly, tipSelectExtras, tipTicksOnly, tipBulkTrash
+        case tipTrashEffect, tipClearTicks, tipCompareTwo, tipReview, tipExclusions
+        case tipClearFilters, tipIncludeFolders, tipShowIt, tipKeepThis, tipCompareChoose
+        case tipDirection, tipDirectionText, tipNothingYet, tipDateFilter, tipDecisions
+        case tipPreview, tipPreviewEffect, tipCompareVerify, tipApplyEffect, tipTrashOne
+        case tipTrashAsks, tipStop, tipPartialFinish, tipHomeNeedsScan
         case rescanTitle, rescanConfirm, stopScanHint, stoppingScan
         case partialFinish, partialStatus, partialNeedsFull, partialTrashNote, notScannedMark
         case protectedExplain, fdaExplain, unreadableExamples, clonesNote
@@ -541,8 +553,8 @@ final class L10n: ObservableObject {
         case whereSpaceIs, whereSpaceIsSubtitle, capacity, used, freeReally, freeFinder
         case purgeableNote, writableNow, includesPurgeable
         case scanVsFilesystem, volumeReportsUsed, scanAttributed, unaccounted, done
-        case filter, onDisk, apparent, rescan, enclosingFolder, sizeMetricHelp
-        case watching, notWatching, watchHelp, undoTrash, tryAgain
+        case filter, onDisk, apparent, rescan, enclosingFolder
+        case watching, notWatching, undoTrash, tryAgain
         case chooseTarget, volume, scanVolume, addHome, fdaWarning, openPrivacy
         case cancel, size, share, name, emptyFolder, noMatches
         case nothingSelected, nothingSelectedHint, ofVolume, reveal, trash
@@ -673,8 +685,8 @@ final class L10n: ObservableObject {
                                "Spotlight taranan yeri dizine almamış, bu yüzden bu soru burada yanıtlanamıyor. Bu, hiçbir şeyin eşleşmediği anlamına gelmez."),
         .closePane: ("Close this view", "Bu görünümü kapat"),
         .addPane: ("Add a view here", "Buraya bir görünüm ekle"),
-        .dragToRearrange: ("Drag onto another view to place it beside or behind it",
-                           "Yerleştirmek için başka bir görünümün üzerine sürükleyin"),
+        .dragToRearrange: ("Drag onto another row of tabs to join it, or onto the edge of a pane to split that pane in two.",
+                           "Başka bir sekme sırasına sürükleyin: o gruba katılır. Bir bölmenin kenarına sürükleyin: bölme ikiye ayrılır."),
         .tabCompare: ("Compare", "Karşılaştır"),
         .tabSearch: ("Find", "Bul"),
         .closeTab: ("Close tab", "Sekmeyi kapat"),
@@ -685,6 +697,114 @@ final class L10n: ObservableObject {
         .startOverBody: ("This throws away the scan and everything open with it, including the list of what was moved to the Trash — those items stay in the Trash, but this app can no longer put them back.",
                          "Bu, taramayı ve onunla birlikte açık olan her şeyi atar; Çöp Kutusu'na taşınanların listesi de buna dahildir — o öğeler Çöp Kutusu'nda kalır, ancak bu uygulama artık onları geri koyamaz."),
         .startOverConfirm: ("Start over", "Baştan başla"),
+        .tipFilter: ("Narrows the list of the folder on screen by name. Sizes and the picture stay as they are.",
+            "Ekrandaki klasörün listesini ada göre daraltır. Boyutlar ve resim değişmez."),
+        .tipColourBy: ("What the colours in the picture stand for.",
+            "Resimdeki renklerin neyi gösterdiği."),
+        .tipColourType: ("the kind of file: video, image, code and so on",
+            "dosyanın türü: video, görsel, kod ve benzeri"),
+        .tipColourAge: ("how long ago it was last changed. Old and large is where space is usually found.",
+            "en son ne zaman değiştiği. Yer çoğunlukla eski ve büyük olanlardan açılır."),
+        .tipSizeMetric: ("Which size is shown",
+            "Hangi boyut gösteriliyor"),
+        .tipOnDisk: ("the room it really takes on this disk. Read this one when freeing space.",
+            "bu diskte gerçekten kapladığı yer. Yer açarken buna bakın."),
+        .tipApparent: ("the size the file reports. Larger than on disk for iCloud files that are not downloaded, and for sparse or compressed files.",
+            "dosyanın bildirdiği boyut. İndirilmemiş iCloud dosyalarında, seyrek ve sıkıştırılmış dosyalarda diskteki yerinden büyüktür."),
+        .tipOnlyView: ("Only changes what is shown. Nothing on disk is touched.",
+            "Yalnızca gösterimi değiştirir. Diskte hiçbir şeye dokunulmaz."),
+        .tipNewScan: ("Goes back to the list of disks and folders to choose from.",
+            "Seçim yapmak için disk ve klasör listesine döner."),
+        .tipNewScanEffect: ("Throws this scan away. You are asked first.",
+            "Bu taramayı atar. Önce size sorulur."),
+        .tipRescan: ("Measures the same disks and folders again, from the start.",
+            "Aynı disk ve klasörleri baştan yeniden ölçer."),
+        .tipRescanEffect: ("The results on screen are discarded and the scan takes as long as it did. You are asked first.",
+            "Ekrandaki sonuçlar atılır ve tarama yine o kadar sürer. Önce size sorulur."),
+        .tipSettings: ("Appearance, language, and how many levels the picture draws.",
+            "Görünüm, dil ve resmin kaç düzey çizeceği."),
+        .tipOpensBeside: ("Opens as a tab. Nothing that is open is closed.",
+            "Sekme olarak açılır. Açık olan hiçbir şey kapanmaz."),
+        .tipWatchOn: ("changes on disk appear here by themselves",
+            "diskteki değişiklikler buraya kendiliğinden yansır"),
+        .tipWatchOff: ("the picture is as of the scan. Scan again to bring it up to date.",
+            "resim tarama anındaki hâliyle duruyor. Güncellemek için yeniden tarayın."),
+        .tipUndo: ("Puts back what was last moved to the Trash, all of it at once.",
+            "Çöp Kutusu'na son taşınanların hepsini birden yerine koyar."),
+        .tipUnreadable: ("Click to see which folders, and why.",
+            "Hangi klasörler ve neden: görmek için tıklayın."),
+        .tipDiskRow: ("Click to include this disk in the scan or leave it out. The bar shows how full it is right now, with no scan needed.",
+            "Bu diski taramaya katmak ya da dışarıda bırakmak için tıklayın. Çubuk, tarama gerekmeden diskin şu an ne kadar dolu olduğunu gösterir."),
+        .tipBarUsed: ("taken by your files and by the system",
+            "dosyalarınızın ve sistemin kapladığı yer"),
+        .tipBarPurgeable: ("taken, but macOS clears it when room is needed. The Finder counts it as free.",
+            "dolu, ama macOS yer gerektiğinde boşaltır. Finder bunu boş sayar."),
+        .tipBarFree: ("can be written to right now",
+            "şu anda yazılabilen boş yer"),
+        .tipScan: ("Reads names and sizes. No file is opened, changed or moved.",
+            "Adları ve boyutları okur. Hiçbir dosya açılmaz, değiştirilmez ya da taşınmaz."),
+        .tipScanEffect: ("You can stop at any moment and keep what has been scanned.",
+            "İstediğiniz an durdurabilir, o ana kadar tarananı kullanabilirsiniz."),
+        .tipAddFolder: ("Adds a folder to the list. Everything ticked is measured together, as one total.",
+            "Listeye klasör ekler. İşaretli olan her şey tek bir toplam olarak birlikte ölçülür."),
+        .tipVerify: ("Reads every byte of each copy and compares them: the only proof that they are the same.",
+            "Her kopyanın bütün baytlarını okuyup karşılaştırır: aynı olduklarının tek kanıtı budur."),
+        .tipReadsOnly: ("Only reads. Nothing is changed or moved.",
+            "Yalnızca okur. Hiçbir şey değiştirilmez ya da taşınmaz."),
+        .tipSelectExtras: ("Ticks every copy except the first. One copy always stays.",
+            "İlki dışındaki bütün kopyaları işaretler. Bir kopya her zaman kalır."),
+        .tipTicksOnly: ("Ticking moves nothing. The Trash step shows the list and asks first.",
+            "İşaretlemek hiçbir şeyi taşımaz. Çöp Kutusu adımı önce listeyi gösterir ve sorar."),
+        .tipBulkTrash: ("Opens the list of what is ticked, for one last look.",
+            "İşaretlenenlerin listesini son bir bakış için açar."),
+        .tipTrashEffect: ("Once you confirm, the items go to the Trash. They can be put back from there.",
+            "Onayladığınızda öğeler Çöp Kutusu'na gider. Oradan geri alınabilir."),
+        .tipClearTicks: ("Unticks everything. Nothing is moved.",
+            "Bütün işaretleri kaldırır. Hiçbir şey taşınmaz."),
+        .tipCompareTwo: ("Opens the two folders side by side, item by item.",
+            "İki klasörü yan yana, madde madde açar."),
+        .tipReview: ("Shows exactly which items this suggestion covers.",
+            "Bu önerinin tam olarak hangi öğeleri kapsadığını gösterir."),
+        .tipExclusions: ("The folders this app must never propose removing.",
+            "Bu uygulamanın kaldırmayı asla önermeyeceği klasörler."),
+        .tipClearFilters: ("Shows every file again. Only the list changes.",
+            "Bütün dosyaları yeniden gösterir. Yalnızca liste değişir."),
+        .tipIncludeFolders: ("Lists folders beside the files, each with the total of what is inside it.",
+            "Klasörleri de dosyaların yanında, her birini içindekilerin toplamıyla listeler."),
+        .tipShowIt: ("Opens the map at this item and selects it.",
+            "Haritayı bu öğede açar ve onu seçer."),
+        .tipKeepThis: ("Keeps this copy and ticks the others in its group for the Trash.",
+            "Bu kopyayı tutar, grubundaki ötekileri Çöp Kutusu için işaretler."),
+        .tipCompareChoose: ("Pick the folder for this side, or drop one onto it.",
+            "Bu taraf için klasör seçin ya da üzerine bir klasör bırakın."),
+        .tipDirection: ("What should happen to the differences",
+            "Farklara ne yapılacağı"),
+        .tipDirectionText: ("Sets what the next step would propose: carry content across, or free space.",
+            "Sonraki adımın ne önereceğini belirler: içeriği karşıya taşımak ya da yer açmak."),
+        .tipNothingYet: ("Choosing here does nothing yet. Every step is listed before anything happens.",
+            "Burada seçmek henüz hiçbir şey yapmaz. Bir şey olmadan önce bütün adımlar listelenir."),
+        .tipDateFilter: ("Shows only the rows where one side was changed more recently than the other.",
+            "Yalnızca bir tarafın ötekinden daha yakın zamanda değiştiği satırları gösterir."),
+        .tipDecisions: ("Which differences the plan acts on. An unticked row is left exactly as it is.",
+            "Planın hangi farklar üzerinde işlem yapacağı. İşaretsiz satır olduğu gibi bırakılır."),
+        .tipPreview: ("Lists every copy and every move to the Trash this would make.",
+            "Bunun yapacağı her kopyalamayı ve Çöp Kutusu'na her taşımayı listeler."),
+        .tipPreviewEffect: ("Nothing happens until you press Apply on the next page.",
+            "Sonraki sayfada Uygula'ya basana kadar hiçbir şey olmaz."),
+        .tipCompareVerify: ("Reads the files that look the same and compares their bytes, which settles whether they are.",
+            "Aynı görünen dosyaları okuyup baytlarını karşılaştırır; aynı olup olmadıkları böyle kesinleşir."),
+        .tipApplyEffect: ("Copies files and moves others to the Trash, exactly as listed above. What goes to the Trash can be put back.",
+            "Yukarıda listelendiği gibi dosyaları kopyalar, bazılarını Çöp Kutusu'na taşır. Çöp Kutusu'na giden geri alınabilir."),
+        .tipTrashOne: ("Moves the selected item to the Trash.",
+            "Seçili öğeyi Çöp Kutusu'na taşır."),
+        .tipTrashAsks: ("You are asked first, and it can be put back from the Trash.",
+            "Önce size sorulur; Çöp Kutusu'ndan geri alınabilir."),
+        .tipStop: ("Ends the scan here and shows what has been scanned so far, marked as incomplete.",
+            "Taramayı burada bitirir ve o ana kadar tarananı, eksik olduğunu belirterek gösterir."),
+        .tipPartialFinish: ("Scans everything again from the start, this time to the end.",
+            "Her şeyi baştan, bu kez sonuna kadar tarar."),
+        .tipHomeNeedsScan: ("Works on a scan. Open the disk map and scan first; this opens anyway and says so.",
+            "Bir tarama üzerinde çalışır. Önce disk haritasını açıp tarayın; bu yine de açılır ve bunu söyler."),
         .rescanTitle: ("Scan again from the start?", "Baştan taransın mı?"),
         .rescanConfirm: ("Scan again", "Baştan tara"),
         .stopScanHint: ("Stopping keeps what has been scanned so far and shows it.",
@@ -736,12 +856,8 @@ final class L10n: ObservableObject {
         .apparent: ("Apparent", "Görünen"),
         .rescan: ("Rescan", "Yeniden tara"),
         .enclosingFolder: ("Enclosing folder", "Üst klasör"),
-        .sizeMetricHelp: ("On disk = bytes actually allocated. Apparent = the size the file reports.",
-                          "Diskte = gerçekten ayrılmış bayt. Görünen = dosyanın bildirdiği boyut."),
         .watching: ("watching", "izleniyor"),
         .notWatching: ("not watching", "izlenmiyor"),
-        .watchHelp: ("Changes on disk update this view automatically",
-                     "Diskteki değişiklikler bu görünüme kendiliğinden yansır"),
         .undoTrash: ("Undo Trash", "Silmeyi geri al"),
         .tryAgain: ("Try Again", "Yeniden dene"),
         .chooseTarget: ("Choose what to measure", "Neyi ölçeceğinizi seçin"),

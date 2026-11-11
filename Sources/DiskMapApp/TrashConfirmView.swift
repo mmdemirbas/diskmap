@@ -161,7 +161,7 @@ struct TrashConfirmView: View {
                 .foregroundStyle(going ? AnyShapeStyle(Color.red)
                                        : AnyShapeStyle(blocked ? .tertiary : .secondary))
                 .onTapGesture { if !blocked { model.toggleChecked(member.node) } }
-                .help(neverTouch ? loc[.refuseExcluded]
+                .tip(neverTouch ? loc[.refuseExcluded]
                                  : (blocked ? loc[.keepsOneCopy] : loc[.tickToChange]))
 
             Text(going ? loc[.willBeTrashed] : loc[.willStay])
@@ -204,6 +204,7 @@ struct TrashConfirmView: View {
 
             if group.isCopyGroup, going {
                 Button(loc[.keepThisOne]) { model.keepOnly(member.node, in: group) }
+                .tip(loc[.keepThisOne], loc[.tipKeepThis], effect: .safe(loc[.tipTicksOnly]))
                     .controlSize(.small).buttonStyle(.borderless)
             }
             Button {
@@ -211,7 +212,7 @@ struct TrashConfirmView: View {
             } label: {
                 Image(systemName: "magnifyingglass").font(.system(size: 10))
             }
-            .buttonStyle(.borderless).help(loc[.revealInFinder])
+            .buttonStyle(.borderless).tip(loc[.revealInFinder])
         }
         .padding(.horizontal, 10).padding(.vertical, 5)
         .background(going ? Color.red.opacity(0.06) : Color.clear)
@@ -277,6 +278,7 @@ struct TrashConfirmView: View {
             }
             Spacer()
             Button(loc[.exclusions]) { model.showExclusions = true }
+                .tip(loc[.tipExclusions])
                 .buttonStyle(.borderless).controlSize(.small)
             Button(loc[.cancel]) { model.cancelBulkTrash() }
                 .keyboardShortcut(.cancelAction)
@@ -288,6 +290,7 @@ struct TrashConfirmView: View {
                                                             shortBytes(plan?.bytes ?? 0)))
             }
             .disabled(goingCount == 0)
+            .tip(loc[.moveToTrash], "", effect: .caution(loc[.tipTrashEffect]))
         }
         .padding(.horizontal, 18).padding(.vertical, 14)
     }

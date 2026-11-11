@@ -93,7 +93,7 @@ struct FilesView: View {
             }
             .labelsHidden().frame(width: 132)
             .onChange(of: model.filesSize) { _, _ in model.resetFiles() }
-            .help(loc[.filterBySize])
+            .tip(loc[.filterBySize])
 
             Picker("", selection: $model.filesTime) {
                 ForEach(FilesModule.TimeBand.allCases) { band in
@@ -102,7 +102,7 @@ struct FilesView: View {
             }
             .labelsHidden().frame(width: 150)
             .onChange(of: model.filesTime) { _, _ in model.resetFiles() }
-            .help(loc[.filterByDate])
+            .tip(loc[.filterByDate])
 
             Picker("", selection: $model.filesQuestion) {
                 ForEach(ContentQuestion.allCases) { question in
@@ -110,11 +110,12 @@ struct FilesView: View {
                 }
             }
             .labelsHidden().frame(width: 176)
-            .help(loc[.filterByContent])
+            .tip(loc[.filterByContent])
 
             Toggle(loc[.includeFolders], isOn: $model.filesShowFolders)
                 .toggleStyle(.checkbox).font(.system(size: 11))
                 .onChange(of: model.filesShowFolders) { _, _ in model.resetFiles() }
+                .tip(loc[.tipIncludeFolders])
 
             Spacer(minLength: 4)
 
@@ -124,6 +125,7 @@ struct FilesView: View {
             Button(loc[.clearFilters]) { model.clearFileFilters() }
                 .controlSize(.small)
                 .disabled(!model.files.isFiltered)
+                .tip(loc[.tipClearFilters])
                 .opacity(model.files.isFiltered ? 1 : 0)
                 .accessibilityHidden(!model.files.isFiltered)
         }
@@ -153,7 +155,7 @@ struct FilesView: View {
         }
         .menuStyle(.borderlessButton)
         .frame(width: 118)
-        .help(loc[.filterByKind])
+        .tip(loc[.filterByKind])
     }
 
     // MARK: - The table
@@ -298,26 +300,26 @@ struct FilesView: View {
     private func marks(_ row: FileRow) -> some View {
         HStack(spacing: 3) {
             if row.flags.contains(.dataless) {
-                Image(systemName: "icloud").foregroundStyle(.tertiary).help(loc[.icloudZero])
+                Image(systemName: "icloud").foregroundStyle(.tertiary).tip(loc[.icloudZero])
             }
             if row.flags.contains(.hardlinkDuplicate) {
-                Image(systemName: "link").foregroundStyle(.tertiary).help(loc[.hardlinkMark])
+                Image(systemName: "link").foregroundStyle(.tertiary).tip(loc[.hardlinkMark])
             }
             if row.flags.contains(.symlink) {
                 Image(systemName: "arrow.turn.up.right").foregroundStyle(.tertiary)
-                    .help(loc[.symlinkMark])
+                    .tip(loc[.symlinkMark])
             }
             if row.flags.contains(.compressed) {
                 Image(systemName: "arrow.down.right.and.arrow.up.left")
-                    .foregroundStyle(.tertiary).help(loc[.compressedMark])
+                    .foregroundStyle(.tertiary).tip(loc[.compressedMark])
             }
             if row.flags.contains(.unreadable) {
                 Image(systemName: "lock.fill").foregroundStyle(Palette.warning(scheme))
-                    .help(loc[.unreadableMark])
+                    .tip(loc[.unreadableMark])
             }
             if row.flags.contains(.notScanned) {
                 Image(systemName: "questionmark.circle.fill")
-                    .foregroundStyle(Palette.purgeable(scheme)).help(loc[.notScannedMark])
+                    .foregroundStyle(Palette.purgeable(scheme)).tip(loc[.notScannedMark])
             }
             Spacer(minLength: 0)
         }

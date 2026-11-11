@@ -102,7 +102,8 @@ struct HomeView: View {
         // A tool that reads a scan still opens without one — it says so itself,
         // and offers the scan. Refusing the click here would be a dead card
         // with no explanation on it.
-        .help(loc[tab.blurb])
+        .tip(loc[tab.key], blocked ? loc[.tipHomeNeedsScan] : loc[tab.blurb],
+             effect: .safe(loc[.tipOpensBeside]))
         .accessibilityLabel("\(loc[tab.key]). \(loc[tab.blurb])")
     }
 }

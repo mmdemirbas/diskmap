@@ -104,7 +104,7 @@ struct CompareView: View {
                 Button { model.swapCompareSides() } label: {
                     Image(systemName: "arrow.left.arrow.right")
                 }
-                .buttonStyle(.borderless).help(loc[.compareSwap])
+                .buttonStyle(.borderless).tip(loc[.compareSwap])
                 recents
             }
             .frame(width: 30).padding(.top, 16)
@@ -128,6 +128,7 @@ struct CompareView: View {
                     .font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
                 Spacer(minLength: 0)
                 Button(loc[.compareChoose]) { model.chooseCompareSide(side) }
+                .tip(loc[.tipCompareChoose])
                     .controlSize(.small)
             }
             // Once one side is filled, the empty one says how to fill it —
@@ -178,7 +179,7 @@ struct CompareView: View {
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden)
         .frame(width: 26)
-        .help(loc[.compareRecent])
+        .tip(loc[.compareRecent])
     }
 
     /// The picture, then the key, then the one sentence that matters most.
@@ -205,7 +206,7 @@ struct CompareView: View {
                     Text(loc.compareIgnoredCount(ignored))
                         .font(.system(size: 10)).foregroundStyle(.tertiary)
                         .lineLimit(1).fixedSize()
-                        .help(model.compareIgnore.joined(separator: "  "))
+                        .tip(model.compareIgnore.joined(separator: "  "))
                 }
             }
             .frame(height: 22)
@@ -318,7 +319,8 @@ struct CompareView: View {
             Spacer(minLength: 6)
             Button(loc.compareTrashThisCopy(side)) { model.previewRemoveRedundant(side) }
             .controlSize(.small)
-            .help(loc[.compareRedundantHint])
+            .tip(loc.compareTrashThisCopy(side), loc[.compareRedundantHint],
+                 effect: .safe(loc[.tipPreviewEffect]))
         }
     }
 
@@ -349,18 +351,21 @@ struct CompareView: View {
                 }
                 .labelsHidden().frame(width: 240)
                 .disabled(model.folderComparison == nil)
+                .tip(loc[.tipDirection], loc[.tipDirectionText], effect: .safe(loc[.tipNothingYet]))
                 Picker("", selection: $model.dateFilter) {
                     ForEach(DateFilter.allCases) { d in Text(loc[d.key]).tag(d) }
                 }
                 .labelsHidden().frame(width: 148)
                 .onChange(of: model.dateFilter) { _, _ in model.rebuildCompareRows() }
-                .help(loc[.columnDate])
+                .tip(loc[.columnDate], loc[.tipDateFilter], effect: .safe(loc[.tipOnlyView]))
                 comparisonSettings
                 Spacer(minLength: 0)
                 Button(loc[.selectAll]) { model.includeEveryDecision() }
                     .controlSize(.small).buttonStyle(.borderless)
+                    .tip(loc[.tipDecisions])
                 Button(loc[.selectNone]) { model.includeNoDecision() }
                     .controlSize(.small).buttonStyle(.borderless)
+                    .tip(loc[.tipDecisions])
                 Text(includedLabel).font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(.tertiary).lineLimit(1).fixedSize()
             }
@@ -373,6 +378,7 @@ struct CompareView: View {
                 Button(loc[.comparePreview]) { model.previewSync() }
                     .controlSize(.small)
                     .disabled(model.folderComparison == nil || model.comparing)
+                    .tip(loc[.comparePreview], loc[.tipPreview], effect: .safe(loc[.tipPreviewEffect]))
                 Button(loc[.close]) { model.closeCompare() }
                     .controlSize(.small).keyboardShortcut(.cancelAction)
             }
@@ -405,7 +411,7 @@ struct CompareView: View {
         }
         .menuStyle(.borderlessButton)
         .frame(width: 30)
-        .help(loc[.dateToleranceHelp])
+        .tip(loc[.dateToleranceHelp])
     }
 
     /// The escalation from "nothing says they differ" to "the bytes agree".
@@ -434,9 +440,10 @@ struct CompareView: View {
                 }
             }
             .fixedSize()
-            .help(loc.compareVerifyRead(result.pairsChecked, shortBytes(result.bytesRead)))
+            .tip(loc.compareVerifyRead(result.pairsChecked, shortBytes(result.bytesRead)))
         } else {
             Button(loc[.compareVerifyContents]) { model.verifyComparison() }
+                .tip(loc[.compareVerifyContents], loc[.tipCompareVerify], effect: .safe(loc[.tipReadsOnly]))
                 .controlSize(.small)
                 .disabled(model.folderComparison == nil)
         }
@@ -617,6 +624,7 @@ struct CompareView: View {
             Spacer(minLength: 8)
             Button(loc[.compareApply]) { model.runSync() }
                 .controlSize(.small).keyboardShortcut(.defaultAction)
+                .tip(loc[.compareApply], "", effect: .caution(loc[.tipApplyEffect]))
             Button(loc[.close]) { model.closeCompare() }
                 .controlSize(.small).keyboardShortcut(.cancelAction)
         }

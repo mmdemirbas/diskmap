@@ -208,8 +208,11 @@ struct DuplicatesView: View {
             Spacer(minLength: 4)
             Button(loc[.clearSelection]) { model.clearChecked() }
                 .controlSize(.small).buttonStyle(.borderless)
+                .tip(loc[.tipClearTicks])
             Button(loc[.moveSelectedToTrash]) { model.requestBulkTrash() }
                 .controlSize(.small)
+                .tip(loc[.moveSelectedToTrash], loc[.tipBulkTrash],
+                     effect: .caution(loc[.tipTrashEffect]))
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         .background(Color(nsColor: .controlBackgroundColor))
@@ -230,7 +233,7 @@ struct DuplicatesView: View {
                                          : AnyShapeStyle(ticked ? Color.accentColor : Color.secondary))
                 .frame(width: 13)
                 .onTapGesture { if !blocked { model.toggleChecked(copy.id) } }
-                .help(neverTouch ? loc[.refuseExcluded] : (blocked ? loc[.keepsOneCopy] : ""))
+                .tip(neverTouch ? loc[.refuseExcluded] : (blocked ? loc[.keepsOneCopy] : ""))
             Text(copy.path)
                 .font(.system(size: 10)).foregroundStyle(.secondary)
                 .lineLimit(1).truncationMode(.head)
@@ -271,10 +274,14 @@ struct DuplicatesView: View {
             } else {
                 Button(loc[.verify]) { model.verifyMatch(id: id, nodes: copies.map(\.id)) }
                     .controlSize(.small)
+                    .tip(loc[.verify], loc[.tipVerify] + " " + loc.readsBytes(shortBytes(readBytes)) + ".",
+                         effect: .safe(loc[.tipReadsOnly]))
                 Text(loc.readsBytes(shortBytes(readBytes)))
                     .font(.system(size: 10)).foregroundStyle(.tertiary)
                 Button(loc[.selectExtras]) { model.checkExtras(copies) }
                     .controlSize(.small).buttonStyle(.borderless)
+                    .tip(loc[.selectExtras], loc[.tipSelectExtras],
+                         effect: .safe(loc[.tipTicksOnly]))
                 // Two folders that look alike is where the question "what is
                 // actually different about them" starts, so the way to ask it
                 // belongs here rather than three menus away.
@@ -283,6 +290,8 @@ struct DuplicatesView: View {
                         model.openCompare(left: copies[0].path, right: copies[1].path)
                     }
                     .controlSize(.small).buttonStyle(.borderless)
+                    .tip(loc[ModuleTab.compare.key], loc[.tipCompareTwo],
+                         effect: .safe(loc[.tipOpensBeside]))
                 }
             }
             Spacer(minLength: 0)

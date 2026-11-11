@@ -106,6 +106,8 @@ struct MapTool: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             Button(loc[.partialFinish]) { model.requestRescan() }.controlSize(.small)
+                .tip(loc[.partialFinish], loc[.tipPartialFinish],
+                     effect: .caution(loc[.tipRescanEffect]))
         }
         .padding(.horizontal, 12).padding(.vertical, 7)
         .background(Palette.purgeable(scheme).opacity(0.12))
@@ -115,12 +117,12 @@ struct MapTool: View {
         HStack(spacing: 10) {
             HStack(spacing: 2) {
                 Button { model.goBack() } label: { Image(systemName: "chevron.left") }
-                    .disabled(!model.canGoBack).help(loc[.goBack])
+                    .disabled(!model.canGoBack).tip(loc[.goBack])
                 Button { model.goForward() } label: { Image(systemName: "chevron.right") }
-                    .disabled(!model.canGoForward).help(loc[.goForward])
+                    .disabled(!model.canGoForward).tip(loc[.goForward])
                 Button { model.goUp() } label: { Image(systemName: "chevron.up") }
                     .disabled(model.currentDirectory == 0)
-                    .help(loc[.enclosingFolder])
+                    .tip(loc[.enclosingFolder])
             }
 
             viewportScroller(renderMode: model.renderMode, axis: .horizontal) {
@@ -151,25 +153,33 @@ struct MapTool: View {
             TextField(loc[.filter], text: $model.filterText)
                 .textFieldStyle(.roundedBorder).frame(width: 120)
                 .onChange(of: model.filterText) { _, _ in model.rebuild() }
+                .tip(loc[.filter], loc[.tipFilter], effect: .safe(loc[.tipOnlyView]))
 
             // Shortcuts to three other tools, each wearing the icon and the
             // colour it has on its card and its tab.
             Button { model.openFind() } label: { toolIcon(.search) }
-                .help(loc[.findTitle]).keyboardShortcut("f", modifiers: .command)
+                .tip(loc[ModuleTab.search.key], loc[ModuleTab.search.blurb],
+                     effect: .safe(loc[.tipOpensBeside]))
+                .keyboardShortcut("f", modifiers: .command)
 
             Button { model.openCompare() } label: { toolIcon(.compare) }
-                .help(loc[.compareTitle])
+                .tip(loc[ModuleTab.compare.key], loc[ModuleTab.compare.blurb],
+                     effect: .safe(loc[.tipOpensBeside]))
 
             Button { model.openCleanup() } label: {
                 HStack(spacing: 4) { toolIcon(.space); Text(loc[.freeUpSpace]) }
             }
-            .help(loc[.freeUpSpace])
+            .tip(loc[ModuleTab.space.key], loc[ModuleTab.space.blurb],
+                 effect: .safe(loc[.tipOpensBeside]))
 
             Picker("", selection: $model.colourMode) {
                 ForEach(ColourMode.allCases) { c in Text(loc[c.shortKey]).tag(c) }
             }
             .pickerStyle(.segmented).frame(width: 104).labelsHidden()
-            .help(loc[.colourBy])
+            .tip(loc[.colourBy], loc[.tipColourBy],
+                 rows: [Tip.Row(symbol: "square.grid.2x2.fill", loc[.colourTypeShort], loc[.tipColourType]),
+                        Tip.Row(symbol: "clock", loc[.colourAgeShort], loc[.tipColourAge])],
+                 effect: .safe(loc[.tipOnlyView]))
 
             Picker("", selection: $model.usePhysicalSize) {
                 Text(loc[.onDisk]).tag(true)
@@ -177,16 +187,23 @@ struct MapTool: View {
             }
             .pickerStyle(.segmented).frame(width: 148).labelsHidden()
             .onChange(of: model.usePhysicalSize) { _, _ in model.rebuild() }
-            .help(loc[.sizeMetricHelp])
+            // The pair nobody can guess. Each term gets its own line and the
+            // line says when it is the one to read.
+            .tip(loc[.tipSizeMetric], "",
+                 rows: [Tip.Row(color: Palette.used(scheme), loc[.onDisk], loc[.tipOnDisk]),
+                        Tip.Row(color: Palette.purgeable(scheme), loc[.apparent], loc[.tipApparent])],
+                 effect: .safe(loc[.tipOnlyView]))
 
             HStack(spacing: 2) {
                 // Was a magnifier with a plus on it, which is the zoom-in
                 // glyph everywhere else. This button throws the scan away and
                 // goes back to the list of things to measure.
                 Button { model.requestNewScan() } label: { Image(systemName: "checklist") }
-                    .help(loc[.newScanHelp])
+                    .tip(loc[.newScanHelp], loc[.tipNewScan],
+                         effect: .caution(loc[.tipNewScanEffect]))
                 Button { model.requestRescan() } label: { Image(systemName: "arrow.clockwise") }
-                    .help(loc[.rescan])
+                    .tip(loc[.rescan], loc[.tipRescan],
+                         effect: .caution(loc[.tipRescanEffect]))
             }
 
             settingsMenu
@@ -225,6 +242,7 @@ struct MapTool: View {
         }
         .menuStyle(.borderlessButton)
         .frame(width: 34)
+        .tip(loc[.tipSettings])
     }
 
     /// Why some folders are missing, which ones, and whether anything can be
@@ -283,6 +301,7 @@ struct MapTool: View {
                     .foregroundStyle(model.hasFullDiskAccess
                                      ? AnyShapeStyle(.secondary)
                                      : AnyShapeStyle(Palette.warning(scheme)))
+                    .tip(loc[.tipUnreadable])
                     .popover(isPresented: $showUnreadable, arrowEdge: .top) {
                         unreadableDetails(s)
                     }
@@ -304,11 +323,14 @@ struct MapTool: View {
                 .disabled(model.undoStack.isEmpty)
                 .opacity(model.undoStack.isEmpty ? 0 : 1)
                 .accessibilityHidden(model.undoStack.isEmpty)
+                .tip(model.undoStack.isEmpty ? "" : loc[.tipUndo])
             HStack(spacing: 5) {
                 Circle().fill(model.liveActive ? .green : .gray).frame(width: 7, height: 7)
                 Text(model.liveActive ? loc[.watching] : loc[.notWatching])
             }
-            .help(loc[.watchHelp])
+            .tip(model.liveActive ? loc[.watching] : loc[.notWatching], "",
+                 rows: [Tip.Row(color: .green, loc[.watching], loc[.tipWatchOn]),
+                        Tip.Row(color: .gray, loc[.notWatching], loc[.tipWatchOff])])
         }
         .font(.system(size: 11)).foregroundStyle(.secondary)
         .padding(.horizontal, 12).padding(.vertical, 5)

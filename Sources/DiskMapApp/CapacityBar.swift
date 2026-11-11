@@ -50,6 +50,10 @@ struct CapacityBar: View {
                 .clipShape(RoundedRectangle(cornerRadius: 5))
             }
             .frame(height: 18)
+            .tip(volume.name, "",
+                 rows: [Tip.Row(color: Palette.used(scheme), loc[.inUse], loc[.tipBarUsed]),
+                        Tip.Row(color: Palette.purgeable(scheme), loc[.purgeable], loc[.tipBarPurgeable]),
+                        Tip.Row(color: Palette.free(scheme), loc[.free], loc[.tipBarFree])])
 
             HStack(spacing: 16) {
                 ForEach(Array(segments.enumerated()), id: \.offset) { _, seg in
@@ -69,7 +73,7 @@ struct CapacityBar: View {
                                     .frame(width: 12, height: 12)
                             }
                             .buttonStyle(.plain)
-                            .help(loc.finderClaim(shortBytes(volume.finderAvailable),
+                            .tip(loc.finderClaim(shortBytes(volume.finderAvailable),
                                                   shortBytes(volume.trueAvailable))
                                   + " " + loc[.capacityHelp])
                             // Reserved rather than conditional: a bar with a
