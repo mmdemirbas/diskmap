@@ -15,7 +15,9 @@ struct DockActions<Item: DockItem> {
     var activate: (Item) -> Void
     var close: (Item) -> Void
     var add: (Item, UUID) -> Void
-    var move: (Item, UUID, DockEdge?) -> Void
+    /// The last argument is the gap in the group's tab strip, when the drop
+    /// was onto the strip itself.
+    var move: (Item, UUID, DockEdge?, Int?) -> Void
     var ratio: (UUID, Double) -> Void
 }
 
@@ -23,9 +25,10 @@ struct DockActions<Item: DockItem> {
 ///
 /// Two things use it. Inside the map, seven views that used to be two closed
 /// sets — pick one picture, pick one table. Inside the window, the tools
-/// themselves. Either way: drag a tab onto the middle of another group to join
-/// it, or onto an edge to split that group in two. Drag a divider to change the
-/// share. Close what you do not want and add it back from the `+`.
+/// themselves. Either way: drag a tab onto another group's tab strip, or onto
+/// the middle of it, to join it; onto an edge to split that group in two. Drag
+/// a divider to change the share. Close what you do not want and add it back
+/// from the `+`.
 ///
 /// The drag is a plain `DragGesture` rather than the system's drag-and-drop.
 /// Two reasons, and the second is the one that decided it. A drop destination
@@ -47,6 +50,12 @@ struct DockView<Item: DockItem, Content: View, Footer: View>: View {
     @ObservedObject private var loc = L10n.shared
 
     @State private var frames: [UUID: CGRect] = [:]
+    /// Each group's tab strip, and each tab on it. A drop on a strip joins
+    /// that group at the gap under the pointer; without these the strip was
+    /// just the top edge of its pane, so dropping a tab where tabs live split
+    /// the pane in half instead — and a split could not be undone by hand.
+    @State private var strips: [UUID: CGRect] = [:]
+    @State private var tabFrames: [Item: CGRect] = [:]
     @State private var dragging: Item?
     @State private var pointer: CGPoint = .zero
     /// The ratio a divider had when the drag on it began. Translation is
@@ -62,6 +71,8 @@ struct DockView<Item: DockItem, Content: View, Footer: View>: View {
             }
             .coordinateSpace(name: space)
             .onPreferenceChange(PaneFrames<Item>.self) { frames = $0 }
+            .onPreferenceChange(StripFrames<Item>.self) { strips = $0 }
+            .onPreferenceChange(TabFrames<Item>.self) { tabFrames = $0 }
             footer()
         }
     }
@@ -101,7 +112,12 @@ struct DockView<Item: DockItem, Content: View, Footer: View>: View {
     private func divider(id: UUID, axis: DockAxis, ratio: Double, full: CGFloat) -> some View {
         DividerHandle(axis: axis, width: dividerWidth)
             .gesture(
-                DragGesture(minimumDistance: 1)
+                // Measured in the dock's space, not the divider's own. The
+                // divider moves as it is dragged, and a translation measured
+                // against something moving swings back toward zero on every
+                // update — the handle jumped between the pointer and where it
+                // started for as long as the drag went on.
+                DragGesture(minimumDistance: 1, coordinateSpace: .named(space))
                     .onChanged { value in
                         let start: Double
                         if let held = ratioAtStart, held.split == id {
@@ -149,11 +165,17 @@ struct DockView<Item: DockItem, Content: View, Footer: View>: View {
         }
         .padding(.horizontal, 6).padding(.vertical, 3)
         .background(Color(nsColor: .windowBackgroundColor))
+        .background(GeometryReader { geo in
+            Color.clear.preference(key: StripFrames<Item>.self,
+                                   value: [id: geo.frame(in: .named(space))])
+        })
     }
 
     private func tab(_ pane: Item, in leaf: UUID, active: Bool) -> some View {
         HStack(spacing: 5) {
             Image(systemName: pane.icon).font(.system(size: 10)).frame(width: 13)
+                .foregroundStyle(pane.tint.map { AnyShapeStyle($0) }
+                                 ?? AnyShapeStyle(.foreground))
             Text(loc[pane.key]).font(.system(size: 11, weight: active ? .semibold : .regular))
                 .lineLimit(1)
             // Holds its place whether or not this tab is the one in front, so
@@ -179,6 +201,10 @@ struct DockView<Item: DockItem, Content: View, Footer: View>: View {
         .overlay(RoundedRectangle(cornerRadius: 5)
             .strokeBorder(active ? Color.accentColor.opacity(0.4) : .clear))
         .opacity(dragging == pane ? 0.35 : 1)
+        .background(GeometryReader { geo in
+            Color.clear.preference(key: TabFrames<Item>.self,
+                                   value: [pane: geo.frame(in: .named(space))])
+        })
         .contentShape(Rectangle())
         .onTapGesture { actions.activate(pane) }
         .gesture(
@@ -190,7 +216,7 @@ struct DockView<Item: DockItem, Content: View, Footer: View>: View {
                 .onEnded { value in
                     defer { dragging = nil }
                     guard let target = target(at: value.location) else { return }
-                    actions.move(pane, target.leaf, target.edge)
+                    actions.move(pane, target.leaf, target.edge, target.index)
                 }
         )
         .help(loc[.dragToRearrange])
@@ -202,12 +228,14 @@ struct DockView<Item: DockItem, Content: View, Footer: View>: View {
         return Menu {
             ForEach(missing) { pane in
                 Button { actions.add(pane, leaf) } label: {
-                    Label(loc[pane.key], systemImage: pane.icon)
+                    Label { Text(loc[pane.key]) } icon: { pane.menuIcon }
                 }
             }
         } label: {
             Image(systemName: "plus").font(.system(size: 9, weight: .semibold))
         }
+        // A menu on this platform drops the icon unless it is asked for.
+        .labelStyle(.titleAndIcon)
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .frame(width: 22)
@@ -220,15 +248,43 @@ struct DockView<Item: DockItem, Content: View, Footer: View>: View {
 
     // MARK: - Dragging one somewhere else
 
-    private func target(at point: CGPoint) -> (leaf: UUID, edge: DockEdge?)? {
+    /// Where a drop at this point would land. A tab strip is asked first: it
+    /// lies inside its pane's top edge zone, and "on the tabs" has to mean
+    /// "become one of the tabs" rather than "split this pane from above".
+    private func target(at point: CGPoint) -> (leaf: UUID, edge: DockEdge?, index: Int?)? {
+        if let strip = strips.first(where: { $0.value.contains(point) }) {
+            return (strip.key, nil, DockGeometry.tabIndex(among: others(in: strip.key),
+                                                          at: point.x))
+        }
         guard let hit = frames.first(where: { $0.value.contains(point) }) else { return nil }
-        return (hit.key, DockGeometry.edge(in: hit.value, at: point))
+        return (hit.key, DockGeometry.edge(in: hit.value, at: point), nil)
+    }
+
+    /// The tabs of one group, left to right, without the one being dragged.
+    private func others(in leaf: UUID) -> [CGRect] {
+        let panes = layout.leaves.first { $0.id == leaf }?.panes ?? []
+        return panes.filter { $0 != dragging }.compactMap { tabFrames[$0] }
     }
 
     /// The area the pane would take if it were dropped now. Shown before the
     /// drop rather than explained after it.
     @ViewBuilder private var dropPreview: some View {
         if dragging != nil, let target = target(at: pointer),
+           let index = target.index, let strip = strips[target.leaf] {
+            // On a tab strip: the strip lights up and a bar marks the gap.
+            let tabs = others(in: target.leaf)
+            let gap = index == 0 ? (tabs.first?.minX ?? strip.minX + 6) - 1
+                                 : tabs[min(index, tabs.count) - 1].maxX + 1
+            RoundedRectangle(cornerRadius: 4)
+                .fill(Color.accentColor.opacity(0.18))
+                .frame(width: strip.width, height: strip.height)
+                .position(x: strip.midX, y: strip.midY)
+                .allowsHitTesting(false)
+            Capsule().fill(Color.accentColor)
+                .frame(width: 3, height: max(4, strip.height - 6))
+                .position(x: gap, y: strip.midY)
+                .allowsHitTesting(false)
+        } else if dragging != nil, let target = target(at: pointer),
            let rect = frames[target.leaf] {
             let preview = DockGeometry.preview(in: rect, edge: target.edge)
             RoundedRectangle(cornerRadius: 6)
@@ -247,6 +303,8 @@ struct DockView<Item: DockItem, Content: View, Footer: View>: View {
         if let dragging {
             HStack(spacing: 5) {
                 Image(systemName: dragging.icon).font(.system(size: 10))
+                    .foregroundStyle(dragging.tint.map { AnyShapeStyle($0) }
+                                     ?? AnyShapeStyle(.foreground))
                 Text(loc[dragging.key]).font(.system(size: 11, weight: .semibold))
             }
             .padding(.horizontal, 8).padding(.vertical, 4)
@@ -258,12 +316,43 @@ struct DockView<Item: DockItem, Content: View, Footer: View>: View {
     }
 }
 
+extension DockItem {
+    /// The icon as a menu will draw it: in the item's colour.
+    ///
+    /// A menu renders a symbol as a template and paints it the text colour
+    /// whatever SwiftUI was told, so the colour is baked into the image
+    /// instead. Without it the `+` menu was the one place a tool appeared
+    /// without the mark it carries everywhere else.
+    var menuIcon: Image {
+        guard let tint,
+              let symbol = NSImage(systemSymbolName: icon, accessibilityDescription: nil)?
+                  .withSymbolConfiguration(.init(paletteColors: [NSColor(tint)])) else {
+            return Image(systemName: icon)
+        }
+        return Image(nsImage: symbol)
+    }
+}
+
 /// Where each group ended up, in the dock's own coordinates. Collected from the
 /// views rather than computed alongside them, so the rectangle a drop is tested
 /// against is the rectangle that was actually drawn.
 private struct PaneFrames<Item: DockItem>: PreferenceKey {
     static var defaultValue: [UUID: CGRect] { [:] }
     static func reduce(value: inout [UUID: CGRect], nextValue: () -> [UUID: CGRect]) {
+        value.merge(nextValue()) { $1 }
+    }
+}
+
+private struct StripFrames<Item: DockItem>: PreferenceKey {
+    static var defaultValue: [UUID: CGRect] { [:] }
+    static func reduce(value: inout [UUID: CGRect], nextValue: () -> [UUID: CGRect]) {
+        value.merge(nextValue()) { $1 }
+    }
+}
+
+private struct TabFrames<Item: DockItem>: PreferenceKey {
+    static var defaultValue: [Item: CGRect] { [:] }
+    static func reduce(value: inout [Item: CGRect], nextValue: () -> [Item: CGRect]) {
         value.merge(nextValue()) { $1 }
     }
 }
@@ -317,7 +406,7 @@ struct MapDock: View {
                  actions: DockActions(activate: model.showPane,
                                       close: model.closePane,
                                       add: model.addPane,
-                                      move: model.movePane,
+                                      move: { model.movePane($0, to: $1, edge: $2, at: $3) },
                                       ratio: model.setDockRatio),
                  space: "dock.panes") { pane in
             switch pane {

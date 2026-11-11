@@ -84,6 +84,8 @@ public struct ScanStats: Sendable {
     public var hardlinkDuplicateLogical: Int64 = 0
     public var compressedCount = 0
     public var unreadableDirectories = 0
+    /// Directories a stopped scan never opened. Zero unless `cancelled`.
+    public var unscannedDirectories = 0
     public var skippedMountPoints = 0
     public var elapsed: TimeInterval = 0
     public var unreadableSamples: [String] = []
@@ -102,6 +104,7 @@ public struct ScanStats: Sendable {
         hardlinkDuplicateLogical += other.hardlinkDuplicateLogical
         compressedCount += other.compressedCount
         unreadableDirectories += other.unreadableDirectories
+        unscannedDirectories += other.unscannedDirectories
         skippedMountPoints += other.skippedMountPoints
         unreadableSamples += other.unreadableSamples.prefix(max(0, 25 - unreadableSamples.count))
         cancelled = cancelled || other.cancelled
@@ -426,7 +429,14 @@ public final class DiskScanner {
         var merged = ScanStats()
         var carry = Carry()
         for (index, root) in normalized.roots.enumerated() {
-            if cancelToken.isCancelled { break }
+            if cancelToken.isCancelled {
+                // A root the scan was stopped before starting. Marked, so a
+                // partial result can say which parts it knows nothing about
+                // instead of showing them as empty folders.
+                store.flags[Int(hosts[index])] |= NodeFlags.notScanned.rawValue
+                merged.unscannedDirectories += 1
+                continue
+            }
             // Straight into the destination store: no second copy to graft.
             let part = scanOne(root: RawPath(root), into: store, hostNode: hosts[index],
                                options: rawOptions, inodes: inodes,
@@ -529,7 +539,16 @@ public final class DiskScanner {
 
                 while let task = queue.pop() {
                     defer { queue.complete() }
-                    if self.cancelToken.isCancelled { continue }
+                    if self.cancelToken.isCancelled {
+                        // Queued and never opened. The queue still has to be
+                        // drained, and draining it is the one chance to record
+                        // which folders a stopped scan knows nothing about.
+                        lock.lock()
+                        store.flags[Int(task.node)] |= NodeFlags.notScanned.rawValue
+                        stats.unscannedDirectories += 1
+                        lock.unlock()
+                        continue
+                    }
 
                     let fd = DiskScanner.openDirectory(task.path)
                     if fd < 0 {

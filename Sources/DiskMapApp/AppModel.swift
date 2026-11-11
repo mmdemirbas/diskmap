@@ -440,8 +440,8 @@ final class AppModel: ObservableObject {
         refreshSummary()
     }
 
-    func movePane(_ kind: PaneKind, to leaf: UUID, edge: DockEdge?) {
-        map.dock.move(kind, to: leaf, edge: edge)
+    func movePane(_ kind: PaneKind, to leaf: UUID, edge: DockEdge?, at index: Int? = nil) {
+        map.dock.move(kind, to: leaf, edge: edge, at: index)
         refreshSummary()
     }
 
@@ -451,8 +451,8 @@ final class AppModel: ObservableObject {
 
     // MARK: - Arranging the tools themselves
 
-    func moveTool(_ tab: ModuleTab, to leaf: UUID, edge: DockEdge?) {
-        tools.move(tab, to: leaf, edge: edge)
+    func moveTool(_ tab: ModuleTab, to leaf: UUID, edge: DockEdge?, at index: Int? = nil) {
+        tools.move(tab, to: leaf, edge: edge, at: index)
     }
 
     /// Adds a tool from a group's `+`, rather than from the home screen. Goes
@@ -528,8 +528,8 @@ final class AppModel: ObservableObject {
     ///
     /// The same algebra the map uses for its panes, one level up: drag a tool's
     /// tab onto the edge of another to put them side by side, onto the middle
-    /// to make them tabs of one group. Home and the map cannot be closed, so
-    /// the window always has something in it.
+    /// to make them tabs of one group. Home cannot be closed, so the window
+    /// always has something in it.
     ///
     /// Not written to the preferences, unlike the map's. Which tools are open
     /// is a fact about the scan being worked on rather than a taste in layouts,
@@ -803,6 +803,19 @@ final class AppModel: ObservableObject {
     /// part nobody expects, because the items are still in the Trash and this
     /// was the only thing that knew where they came from.
     @Published var pendingNewScan = false
+    /// Asked before measuring again. The button looks like a refresh and a
+    /// whole disk is minutes of walking, during which nothing can be looked
+    /// at; pressing it out of curiosity used to cost exactly that. The folders
+    /// are the ones a drop asked to add, so the same question covers both.
+    @Published var pendingRescan: [URL]?
+    /// True between pressing Stop and the walk noticing. The walk is
+    /// cooperative, so there is a moment where the scan is ending rather than
+    /// running, and the button has to say so instead of taking a second press.
+    @Published private(set) var stopping = false
+
+    /// True when the tree on screen is what a stopped scan had reached.
+    /// Everything it shows is true and none of it is the whole picture.
+    var scanIsPartial: Bool { stats?.cancelled == true }
     @Published var hasFullDiskAccess = FileActions.hasFullDiskAccess()
 
     @AppStorage("appearance") var appearance: Appearance = .system {
@@ -896,9 +909,17 @@ final class AppModel: ObservableObject {
         }
         // A tick refers to a node in the report that produced it — unless a
         // review is open, in which case it refers to a decision being made.
+        //
+        // A tick survives a reload only where the fresh report still lists
+        // that node as a copy. Node ids are stable within one tree, so it is
+        // the same file and the new report vouches for it; everything else is
+        // dropped, as all of them used to be — which, now that a report
+        // refreshes itself as the disk moves, wiped a half-made selection
+        // from under the pointer.
         reports.onLoaded = { [weak self] in
-            guard let self, self.reviewing == nil else { return }
-            self.checked = []
+            guard let self, self.reviewing == nil, !self.checked.isEmpty else { return }
+            let listed = Set(self.reports.matchGroups.joined())
+            self.checked = self.checked.intersection(listed)
         }
         changesRelay = changes.objectWillChange.sink { [weak self] in
             self?.objectWillChange.send()
@@ -1198,9 +1219,12 @@ final class AppModel: ObservableObject {
     func applyResult(_ result: ScanResult, from generation: Int) {
         guard scanGeneration == generation else { return }
         activeScanner = nil
-        // A cancelled scan holds a partial tree; presenting it as complete
-        // would misstate what is on disk.
-        if result.stats.cancelled {
+        stopping = false
+        // A stopped scan holds a partial tree. It is shown as exactly that —
+        // marked incomplete, with the folders it never reached named as
+        // unknown — because half a disk is often the answer somebody stopped
+        // for. Stopped before anything was read, there is nothing to show.
+        if result.stats.cancelled, result.store.count < 2 {
             phase = .idle
         } else {
             adopt(LiveTree(result: result))
@@ -1214,12 +1238,34 @@ final class AppModel: ObservableObject {
         scanTask = nil
         // Anything still in flight now speaks for a scan nobody is listening to.
         scanGeneration &+= 1
+        stopping = false
     }
 
-    /// Stop the running scan and go back to the chooser.
+    /// Stop the running scan and keep what it has found so far.
+    ///
+    /// Only the token is cancelled. The generation is left alone so the
+    /// partial result that follows still belongs to this scan and is shown;
+    /// `cancelScan` is the one that abandons a scan outright.
     func stopScanning() {
-        cancelScan()
-        phase = .idle
+        guard isScanning, let scanner = activeScanner else {
+            cancelScan()
+            phase = .idle
+            return
+        }
+        stopping = true
+        scanner.cancelToken.cancel()
+    }
+
+    /// Measure the same things again — after asking, when there is a scan on
+    /// screen to lose. `adding` is for a folder dropped onto a finished scan.
+    func requestRescan(adding urls: [URL] = []) {
+        if tree == nil { rescan(adding: urls) } else { pendingRescan = urls }
+    }
+
+    func rescan(adding urls: [URL] = []) {
+        pendingRescan = nil
+        if !urls.isEmpty { addTargets(urls) }
+        scan()
     }
 
     /// Measure something else, without relaunching the app.
@@ -1288,18 +1334,27 @@ final class AppModel: ObservableObject {
         live.onChange = { [weak self] in
             Task { @MainActor in self?.treeChanged() }
         }
-        recordDigest(of: live)
+        // Half a disk is not a record of the disk: stored, it would make the
+        // next full scan look as though everything had doubled.
+        if !live.stats.cancelled { recordDigest(of: live) }
         live.startWatching()
         liveActive = live.liveUpdatesActive
         // A comparison of two folders that are already in this scan can be
         // answered from it. Wired here rather than asked for later, because the
         // comparison runs off the main thread and must close over the tree
         // rather than over anything on a screen.
-        compare.alreadyScanned = { path in
-            guard case .success(let reused) = live.withStore({
-                ScanReuse.offer($0, folder: path, watching: live.liveUpdatesActive)
-            }) else { return nil }
-            return reused
+        //
+        // Not from a scan that was stopped early: a folder it did not finish
+        // would be compared as though the missing half were not there.
+        if live.stats.cancelled {
+            compare.alreadyScanned = nil
+        } else {
+            compare.alreadyScanned = { path in
+                guard case .success(let reused) = live.withStore({
+                    ScanReuse.offer($0, folder: path, watching: live.liveUpdatesActive)
+                }) else { return nil }
+                return reused
+            }
         }
         hasFullDiskAccess = FileActions.hasFullDiskAccess()
         map.openAtTheRoot(of: live)
@@ -1343,8 +1398,15 @@ final class AppModel: ObservableObject {
     /// would otherwise start a walk, throw it away, and start another.
     private func scheduleLiveRefresh() {
         liveRefreshTask?.cancel()
+        // Then they rest in proportion to what the last one cost. Waiting for
+        // quiet is not enough on a whole disk, where something is always being
+        // written: a copy pass that takes a minute was being started again
+        // every couple of seconds for as long as its tab was open.
+        let rest = min(120, reports.lastDuration * 10)
+            - Date().timeIntervalSince(reports.lastFinished)
+        let delay = max(1.2, rest)
         liveRefreshTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
             guard !Task.isCancelled else { return }
             self?.refreshLiveViews()
         }
@@ -1357,12 +1419,12 @@ final class AppModel: ObservableObject {
         guard let tree else { return }
         refreshSummary()
         if openTabs.contains(.files) { files.reload(in: tree) }
-        if openTabs.contains(.space) { reloadCleanup() }
+        if openTabs.contains(.space) { reloadCleanup(quiet: true) }
         // A result list that stopped following the tree is worse than an empty
         // one: it looks like an answer. Both of these were left standing when
         // the disk moved underneath them.
         if openTabs.contains(.search), !findText.isEmpty { runFind() }
-        if openTabs.contains(.changes) { changes.refresh(tree) }
+        if openTabs.contains(.changes), !scanIsPartial { changes.refresh(tree) }
     }
 
     /// Whole-subtree reports. The walk lives in the reports module; what stays
@@ -1389,8 +1451,14 @@ final class AppModel: ObservableObject {
             || openTabs.contains(.duplicates)
     }
 
+    ///
+    /// Never from a scan that was stopped early. A folder the walk did not
+    /// reach has no contents as far as the tree knows, so two of them — or two
+    /// folders each missing a different half — would be reported as copies,
+    /// on the screen whose whole purpose is choosing what to delete.
     private var wantsDuplicateReport: Bool {
-        map.visiblePanes.contains(.copies) || openTabs.contains(.duplicates)
+        !scanIsPartial
+            && (map.visiblePanes.contains(.copies) || openTabs.contains(.duplicates))
     }
 
     /// Blocking report used by the offscreen renderer, which has no async pass.
@@ -1497,6 +1565,8 @@ final class AppModel: ObservableObject {
 
     func openChanges() {
         open(.changes)
+        // The tool says why instead, when the scan was stopped early.
+        guard !scanIsPartial else { return }
         report { try changes.loadHistory(tree: tree) }
     }
 
@@ -1534,10 +1604,11 @@ final class AppModel: ObservableObject {
         reloadCleanup()
     }
 
-    func reloadCleanup() {
+    func reloadCleanup(quiet: Bool = false) {
         guard let tree else { return }
         space.load(tree: tree, root: currentDirectory,
-                   cache: signatureCache, excluding: excludedPaths)
+                   cache: signatureCache, excluding: excludedPaths,
+                   quiet: quiet, withCopies: !scanIsPartial)
     }
 
     /// A suggestion never deletes. It fills the selection and hands over to the
@@ -1836,8 +1907,9 @@ final class AppModel: ObservableObject {
     @discardableResult
     func measureAlso(_ urls: [URL]) -> Bool {
         guard !urls.isEmpty else { return false }
-        addTargets(urls)
-        scan()
+        // Measuring one more folder means measuring all of it again, which
+        // throws the scan on screen away. A drop is easy to make by accident.
+        requestRescan(adding: urls)
         return true
     }
 
@@ -2043,6 +2115,7 @@ final class AppModel: ObservableObject {
                 if selection == item.node { select(nil) }
             }
             if !trashed.isEmpty {
+                reports.forget(Set(trashed.map(\.node)))
                 undoStack.append(TrashBatch(items: trashed))
                 Telemetry.record("action.trash", [
                     "items": .int(Int64(trashed.count)),

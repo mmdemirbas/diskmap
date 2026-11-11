@@ -55,6 +55,18 @@ struct ContentView: View {
         } message: {
             Text(loc[.startOverBody])
         }
+        .confirmationDialog(loc[.rescanTitle],
+                            isPresented: Binding(get: { model.pendingRescan != nil },
+                                                 set: { if !$0 { model.pendingRescan = nil } }),
+                            titleVisibility: .visible) {
+            Button(loc[.rescanConfirm], role: .destructive) {
+                model.rescan(adding: model.pendingRescan ?? [])
+            }
+            Button(loc[.cancel], role: .cancel) { model.pendingRescan = nil }
+        } message: {
+            Text(loc.rescanBody(lastScanSeconds: model.stats?.elapsed,
+                                adding: model.pendingRescan?.count ?? 0))
+        }
         .confirmationDialog(
             model.pendingTrash.map { loc.confirmTrashTitle($0.name) } ?? "",
             isPresented: Binding(get: { model.pendingTrash != nil },
@@ -64,15 +76,21 @@ struct ContentView: View {
             Button(loc[.moveToTrash], role: .destructive) { model.confirmPendingTrash() }
             Button(loc[.cancel], role: .cancel) { model.pendingTrash = nil }
         } message: { pending in
-            Text(pending.isDirectory
-                 ? loc.confirmTrashBody(pending.itemCount, shortBytes(pending.bytes))
-                 : loc.confirmTrashFileBody(shortBytes(pending.bytes)))
+            // A folder from a stopped scan may hold more than was counted, and
+            // this sentence is the count the decision is made on.
+            Text((pending.isDirectory
+                  ? loc.confirmTrashBody(pending.itemCount, shortBytes(pending.bytes))
+                  : loc.confirmTrashFileBody(shortBytes(pending.bytes)))
+                 + (pending.isDirectory && model.scanIsPartial
+                    ? "\n\n" + loc[.partialTrashNote] : ""))
         }
     }
 }
 
 struct ScanningView: View {
     let progress: ScanProgressSnapshot
+    /// Stop was pressed and the walk has not noticed yet.
+    var stopping = false
     var onCancel: () -> Void
     @ObservedObject private var loc = L10n.shared
 
@@ -90,7 +108,11 @@ struct ScanningView: View {
                 .font(.system(size: 12, design: .monospaced))
             Text(progress.path).font(.caption).foregroundStyle(.tertiary)
                 .lineLimit(1).truncationMode(.middle).frame(width: 460)
-            Button(loc[.cancelScan], action: onCancel).controlSize(.small).padding(.top, 4)
+            Button(stopping ? loc[.stoppingScan] : loc[.cancelScan], action: onCancel)
+                .controlSize(.small).padding(.top, 4)
+                .disabled(stopping)
+            // Said before the button is pressed: stopping is not losing.
+            Text(loc[.stopScanHint]).font(.caption).foregroundStyle(.tertiary)
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

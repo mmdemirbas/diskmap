@@ -50,6 +50,19 @@ final class ReportsModule: ObservableObject {
     /// that happened to be slower would win.
     private var task: Task<Void, Never>?
 
+    /// What the rows on screen were computed for. A reload that asks the same
+    /// question of the same tree is the tree having moved, not the user having
+    /// asked for something else — so the rows stay up until the new ones are
+    /// ready, instead of the list going blank and coming back every time a
+    /// file changes somewhere on the disk.
+    private var shown: (tree: ObjectIdentifier, root: Int32, physical: Bool, duplicates: Bool)?
+
+    /// How long the last walk took and when it ended. The app spaces live
+    /// refreshes by these, so a report that costs a minute is not recomputed
+    /// every second a build is writing files.
+    private(set) var lastDuration: TimeInterval = 0
+    private(set) var lastFinished = Date.distantPast
+
     /// Walking eleven million nodes takes a moment, so it runs off the main
     /// thread and only when something is actually showing a report.
     func load(tree: LiveTree, root: Int32, physical: Bool,
@@ -58,8 +71,19 @@ final class ReportsModule: ObservableObject {
         // without stopping the run would leave gigabytes of reading in flight
         // for an answer nobody can see any more.
         if includeDuplicates { cancelAllVerifications() }
-        summarizing = true
-        progress = MatchProgress(phase: .measuring, done: 0, total: 0)
+        let asking = (tree: ObjectIdentifier(tree), root: root, physical: physical,
+                      duplicates: includeDuplicates)
+        // Quiet when the answer on screen is to this same question. Copies
+        // asked for the first time are a new question even in the same folder.
+        let quiet = shown.map {
+            $0.tree == asking.tree && $0.root == root && $0.physical == physical
+                && ($0.duplicates || !includeDuplicates)
+        } ?? false
+        if !quiet {
+            summarizing = true
+            progress = MatchProgress(phase: .measuring, done: 0, total: 0)
+        }
+        let started = Date()
         // The tree's own counter, not the view's: retyping a filter must not
         // throw away a hash pass that is still valid.
         let revision = tree.changeCount
@@ -80,6 +104,9 @@ final class ReportsModule: ObservableObject {
                             cache: cache, revision: revision, onProgress: report)
             }.value
             guard !Task.isCancelled, let self else { return }
+            self.shown = asking
+            self.lastDuration = Date().timeIntervalSince(started)
+            self.lastFinished = Date()
             self.apply(computed)
         }
     }
@@ -89,6 +116,7 @@ final class ReportsModule: ObservableObject {
     func loadSynchronously(tree: LiveTree, root: Int32, physical: Bool,
                            includeDuplicates: Bool, cache: SignatureCache) {
         task?.cancel()
+        shown = (ObjectIdentifier(tree), root, physical, includeDuplicates)
         apply(Self.report(tree: tree, root: root, physical: physical,
                           includeDuplicates: includeDuplicates,
                           cache: cache, revision: tree.changeCount))
@@ -106,6 +134,38 @@ final class ReportsModule: ObservableObject {
         onLoaded?()
     }
 
+    /// Takes nodes that have just gone to the Trash out of the rows on screen,
+    /// at once.
+    ///
+    /// The reload that follows is quiet — the old rows stay up until the new
+    /// ones are ready — and without this a trashed file would sit in the list
+    /// for that long, tickable, on the screen whose rows lead to the Trash. A
+    /// set left with one member is no longer a set of copies and goes too.
+    func forget(_ nodes: Set<Int32>) {
+        guard !nodes.isEmpty else { return }
+        largeFiles.removeAll { nodes.contains($0.id) }
+        duplicates = duplicates.compactMap { entry in
+            let left = entry.copies.filter { !nodes.contains($0.id) }
+            guard left.count != entry.copies.count else { return entry }
+            guard left.count > 1 else { return nil }
+            return DuplicateEntry(id: entry.id, name: entry.name, bytes: entry.bytes,
+                                  reclaimable: entry.bytes * Int64(left.count - 1),
+                                  readBytes: entry.bytes * Int64(left.count), copies: left)
+        }
+        folderMatches = folderMatches.compactMap { entry in
+            let left = entry.copies.filter { !nodes.contains($0.id) }
+            guard left.count != entry.copies.count else { return entry }
+            guard left.count > 1 else { return nil }
+            return FolderEntry(id: entry.id, name: entry.name, bytes: entry.bytes,
+                               reclaimable: entry.bytes * Int64(left.count - 1),
+                               exact: entry.exact, sharedItems: entry.sharedItems,
+                               comparedItems: entry.comparedItems,
+                               readBytes: entry.bytes * Int64(left.count), copies: left)
+        }
+        matchGroups = folderMatches.map { $0.copies.map(\.id) }
+            + duplicates.map { $0.copies.map(\.id) }
+    }
+
     /// Dropped when the tree underneath is replaced.
     ///
     /// Every row here is a set of node ids, and node ids mean nothing across
@@ -116,6 +176,7 @@ final class ReportsModule: ObservableObject {
     /// was guarding.
     func clear() {
         task?.cancel()
+        shown = nil
         cancelAllVerifications()
         summary = nil
         largeFiles = []

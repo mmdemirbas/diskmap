@@ -28,13 +28,45 @@ final class ToolDockTests: XCTestCase {
         m.clearTargets()
         m.addTargets([root])
         m.scanSynchronously()
+        m.openTool(.map)
         return m
     }
 
-    func testTheWindowOpensWithHomeAndTheMapAsTabsOfOneGroup() {
+    /// No tool is opened on the user's behalf: the map is one card among the
+    /// others now.
+    func testTheWindowOpensOnHomeAlone() {
         let layout = ToolDock.standard
-        XCTAssertEqual(layout.panes, [.home, .map])
+        XCTAssertEqual(layout.panes, [.home])
         XCTAssertEqual(layout.leaves.count, 1, "a split window on first launch")
+    }
+
+    /// A drop onto a tab strip joins that group at the gap under the pointer,
+    /// which is also how a split is put back together.
+    func testATabDroppedOnAStripLandsInTheGapItWasDroppedOn() throws {
+        let m = scanned()
+        m.openTool(.compare)
+        m.openTool(.duplicates)
+        let host = try XCTUnwrap(m.tools.leafHolding(.map))
+        m.moveTool(.duplicates, to: host, edge: .trailing)
+        XCTAssertEqual(m.tools.leaves.count, 2)
+
+        m.moveTool(.duplicates, to: host, edge: nil, at: 1)
+
+        XCTAssertEqual(m.tools.leaves.count, 1, "the split was not put back together")
+        XCTAssertEqual(m.tools.panes[1], .duplicates)
+
+        // Within one strip it reorders; the index counts the other tabs.
+        m.moveTool(.duplicates, to: host, edge: nil, at: 0)
+        XCTAssertEqual(m.tools.panes.first, .duplicates)
+        XCTAssertEqual(Set(m.tools.panes).count, m.tools.panes.count)
+    }
+
+    func testTheGapIsCountedFromTabMiddles() {
+        let tabs = [CGRect(x: 0, y: 0, width: 100, height: 20),
+                    CGRect(x: 100, y: 0, width: 100, height: 20)]
+        XCTAssertEqual(DockGeometry.tabIndex(among: tabs, at: 10), 0)
+        XCTAssertEqual(DockGeometry.tabIndex(among: tabs, at: 60), 1)
+        XCTAssertEqual(DockGeometry.tabIndex(among: tabs, at: 180), 2)
     }
 
     /// The whole ask: two tools side by side rather than one behind the other.

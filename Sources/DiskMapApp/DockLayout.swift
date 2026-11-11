@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 
 /// One pane: a view of the scan that can be put wherever the user wants it.
 ///
@@ -184,12 +184,18 @@ struct DockLayout<Item: DockItem>: Codable, Equatable {
     /// that has since disappeared, in a layout small enough that removing the
     /// dragged pane empties it, falls back to the standard arrangement — which
     /// already holds that pane.
-    mutating func insert(_ kind: Item, into leafID: UUID, edge: DockEdge?) {
+    ///
+    /// `index` is where among the group's tabs it goes, for a drop onto the
+    /// tab strip itself; nil puts it last. Out of range is clamped rather than
+    /// refused, since the strip can change between the drag and the drop.
+    mutating func insert(_ kind: Item, into leafID: UUID, edge: DockEdge?, at index: Int? = nil) {
         guard !contains(kind) else { return activate(kind) }
         root = Self.map(root) { node in
             guard case .leaf(let id, let panes, let active) = node, id == leafID else { return node }
             guard let edge else {
-                return .leaf(id: id, panes: panes + [kind], active: kind)
+                var joined = panes
+                joined.insert(kind, at: min(max(0, index ?? panes.count), panes.count))
+                return .leaf(id: id, panes: joined, active: kind)
             }
             let existing = DockNode<Item>.leaf(id: id, panes: panes, active: active)
             let fresh = DockNode<Item>.leaf([kind])
@@ -223,12 +229,19 @@ struct DockLayout<Item: DockItem>: Codable, Equatable {
 
     /// Drags a pane somewhere else. Removing first means a pane is never in two
     /// places, which is the invariant that makes every other operation simple.
-    mutating func move(_ kind: Item, to leafID: UUID, edge: DockEdge?) {
+    ///
+    /// `index` counts the group's tabs *without* the one being dragged, so the
+    /// same number means the same gap whether the pane came from this group or
+    /// from another.
+    mutating func move(_ kind: Item, to leafID: UUID, edge: DockEdge?, at index: Int? = nil) {
         // Dropping a lone pane back onto its own group would take the group
         // away and put it back somewhere else, which is a lot of movement for
         // a gesture that meant nothing.
         if let source = leafHolding(kind), source == leafID,
            leaves.first(where: { $0.id == leafID })?.panes.count == 1 { return }
+        // Dropped back among its own tabs, on the body of the pane rather than
+        // on the strip: it stays where it was instead of jumping to the end.
+        if edge == nil, index == nil, leafHolding(kind) == leafID { return activate(kind) }
         let survivors = leaves
         // Deliberately not `remove`: that one refuses to take an item off the
         // screen, and this is not taking it off the screen, it is picking it
@@ -241,7 +254,7 @@ struct DockLayout<Item: DockItem>: Codable, Equatable {
             else if survivors.isEmpty { root = .leaf([kind]) }
             return
         }
-        insert(kind, into: leafID, edge: edge)
+        insert(kind, into: leafID, edge: edge, at: index)
     }
 
     /// How much of a split the first side takes. Clamped, because a divider
@@ -360,6 +373,13 @@ enum DockGeometry {
         return nearest.0
     }
 
+    /// Which gap of a tab strip the pointer is over: how many of the tabs
+    /// already there sit to its left. A tab counts once the pointer is past
+    /// its middle, which is where a reader's eye puts the boundary.
+    static func tabIndex(among tabs: [CGRect], at x: CGFloat) -> Int {
+        tabs.filter { $0.midX < x }.count
+    }
+
     /// The area the pane would take, so the drop can be shown before it
     /// happens rather than explained afterwards.
     static func preview(in rect: CGRect, edge: DockEdge?) -> CGRect {
@@ -387,6 +407,10 @@ protocol DockItem: Hashable, Codable, Identifiable, CaseIterable {
     /// What the tab says.
     var key: L10n.K { get }
     var icon: String { get }
+    /// The colour the icon is drawn in wherever the item is named, or nil for
+    /// the text colour. One colour per tool is what lets a tab, a card and a
+    /// menu entry be recognised as the same thing without reading any of them.
+    var tint: Color? { get }
     /// Which items belong beside each other when one is added from a menu
     /// rather than dropped somewhere. A table joins the tables.
     var affinity: Int { get }
@@ -397,6 +421,9 @@ protocol DockItem: Hashable, Codable, Identifiable, CaseIterable {
 }
 
 extension PaneKind: DockItem {
+    /// The panes are seven views of one tool, so they share its neutral ink
+    /// rather than competing with the tools' colours one level up.
+    var tint: Color? { nil }
     var affinity: Int { isPicture ? 0 : 1 }
     /// Every pane is a view of the map and none of them is the map, so any of
     /// them can be closed and added back from the `+`.
@@ -416,11 +443,11 @@ extension ModuleTab: DockItem {
     /// The map produces the scan the rest read, so it keeps its own company.
     var affinity: Int { self == .map || self == .home ? 0 : 1 }
 
-    /// One row of tools, as tabs, the way they were before they could be
-    /// dragged apart. Nobody wants a split window on first launch; they want
-    /// the one they get by dragging a tab to an edge.
+    /// Home alone. The map used to open beside it, from when it was the app
+    /// and the rest were extras; every tool is one card away now, and none of
+    /// them is opened on the user's behalf.
     static var standardLayout: DockNode<ModuleTab> {
-        .leaf(id: UUID(), panes: [.home, .map], active: .home)
+        .leaf(id: UUID(), panes: [.home], active: .home)
     }
 }
 

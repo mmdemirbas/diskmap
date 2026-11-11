@@ -33,7 +33,13 @@ final class DropTargetTests: XCTestCase {
         m.scanSynchronously()
         let before = m.stats?.files ?? 0
 
+        // A drop onto a finished scan asks first: measuring one more folder
+        // means throwing the scan on screen away.
         XCTAssertTrue(m.measureAlso([second]))
+        XCTAssertEqual(m.pendingRescan, [second])
+        XCTAssertEqual(m.tree?.roots.count, 1, "the scan was thrown away without asking")
+        m.rescan(adding: [second])
+        XCTAssertNil(m.pendingRescan)
         m.scanSynchronously()
 
         XCTAssertGreaterThan(m.stats?.files ?? 0, before)

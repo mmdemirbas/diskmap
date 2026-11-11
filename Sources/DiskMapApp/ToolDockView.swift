@@ -9,8 +9,8 @@ import SwiftUI
 /// middle to make them tabs of one group. The map ends up as a dock inside a
 /// dock, which is exactly what it is: a tool with its own arrangement inside.
 ///
-/// Home and the map keep no close button. The window always has something in
-/// it, and the map is the scan rather than a view of it.
+/// Home keeps no close button, so the window always has something in it and
+/// every other tool is one card away.
 struct ToolDockView: View {
     @ObservedObject var model: AppModel
     @ObservedObject private var loc = L10n.shared
@@ -21,7 +21,7 @@ struct ToolDockView: View {
                  actions: DockActions(activate: { model.activeTab = $0 },
                                       close: model.close,
                                       add: model.addTool,
-                                      move: model.moveTool,
+                                      move: { model.moveTool($0, to: $1, edge: $2, at: $3) },
                                       ratio: model.setToolRatio),
                  space: "dock.tools") { tool in
             content(tool)
@@ -39,7 +39,10 @@ struct ToolDockView: View {
         case .duplicates: needsScan { CopiesView(model: model) }
         case .compare:    CompareView(model: model)
         case .search:     needsScan { FindView(model: model) }
-        case .changes:    needsScan { ChangesView(model: model) }
+        case .changes:    needsScan {
+            if model.scanIsPartial { NeedsFullScan(model: model) }
+            else { ChangesView(model: model) }
+        }
         }
     }
 

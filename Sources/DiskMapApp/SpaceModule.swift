@@ -35,9 +35,18 @@ final class SpaceModule: ObservableObject {
 
     /// Computed when asked for rather than kept up to date: it needs the match
     /// passes, and nobody wants to pay for those while browsing.
-    func load(tree: LiveTree, root: Int32, cache: SignatureCache, excluding: [String]) {
-        loading = true
-        progress = MatchProgress(phase: .signing, done: 0, total: 0)
+    ///
+    /// `quiet` keeps the suggestions on screen while the new ones are worked
+    /// out: the tree moved, nobody asked again. `withCopies` is false for a
+    /// scan that was stopped early, where a folder nobody reached looks empty
+    /// and two of those would be offered as copies of each other.
+    func load(tree: LiveTree, root: Int32, cache: SignatureCache, excluding: [String],
+              quiet: Bool = false, withCopies: Bool = true) {
+        let silent = quiet && !suggestions.isEmpty
+        if !silent {
+            loading = true
+            progress = MatchProgress(phase: .signing, done: 0, total: 0)
+        }
         let revision = tree.changeCount
         let thresholds = self.thresholds
         task?.cancel()
@@ -51,7 +60,7 @@ final class SpaceModule: ObservableObject {
             let found = await Task.detached(priority: .userInitiated) {
                 Self.compute(tree: tree, root: root, cache: cache, revision: revision,
                              thresholds: thresholds, excluding: excluding,
-                             onProgress: report)
+                             withCopies: withCopies, onProgress: report)
             }.value
             guard !Task.isCancelled, let self else { return }
             self.suggestions = found
@@ -84,8 +93,13 @@ final class SpaceModule: ObservableObject {
                                     cache: SignatureCache, revision: Int,
                                     thresholds: Cleanup.Thresholds,
                                     excluding: [String] = [],
+                                    withCopies: Bool = true,
                                     onProgress: MatchProgress.Report? = nil) -> [CleanupSuggestion] {
         tree.withStore { store in
+            guard withCopies else {
+                return Cleanup.suggest(store: store, root: root, folderCopies: [], fileCopies: [],
+                                       thresholds: thresholds, excluding: excluding)
+            }
             let folders = FolderMatches.find(store: store, root: root,
                                              precomputed: cache.signatures(for: store,
                                                                            revision: revision,

@@ -46,14 +46,31 @@ enum ModuleTab: String, Identifiable, Hashable, CaseIterable {
 
     var icon: String {
         switch self {
-        case .home: "square.grid.2x2"
-        case .map: "square.grid.2x2.fill"
+        case .home: "house"
+        case .map: "rectangle.3.group.fill"
         case .files: "tablecells"
         case .space: "sparkles"
-        case .duplicates: "doc.on.doc"
+        case .duplicates: "doc.on.doc.fill"
         case .compare: "arrow.left.arrow.right"
         case .search: "magnifyingglass"
         case .changes: "clock.arrow.circlepath"
+        }
+    }
+
+    /// One colour per tool, used with its icon everywhere the tool is named:
+    /// its card, its tab, the `+` menu, the menu bar, a toolbar shortcut. System
+    /// colours, so each one already has a light and a dark value. Home is the
+    /// list of tools rather than one of them and stays grey.
+    var tint: Color? {
+        switch self {
+        case .home: .secondary
+        case .map: .blue
+        case .files: .teal
+        case .space: .green
+        case .duplicates: .purple
+        case .compare: .indigo
+        case .search: .orange
+        case .changes: .pink
         }
     }
 

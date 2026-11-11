@@ -119,16 +119,67 @@ final class ScanLifecycleTests: XCTestCase {
         XCTAssertEqual(model.scanTargets, [root.path])
     }
 
-    /// Stopping from the progress screen goes to the chooser, not to a blank
-    /// results view.
-    func testStoppingAScanReturnsToTheChooser() throws {
+    /// Stopping keeps listening to the scan it stopped, so the partial result
+    /// that follows is shown rather than thrown away.
+    func testStoppingAScanKeepsListeningForWhatItFound() throws {
         let model = AppModel()
         model.scanTargets = [root.path]
         model.scan()
-        XCTAssertTrue(model.isScanning)
+        let generation = model.scanGeneration
         model.stopScanning()
-        XCTAssertEqual(model.phase, .idle)
-        XCTAssertFalse(model.isScanning)
+        XCTAssertTrue(model.stopping)
+        XCTAssertEqual(model.scanGeneration, generation, "the stopped scan was abandoned")
+    }
+
+    /// What a stopped scan had reached is shown, marked as incomplete, and the
+    /// tools that would be wrong on half a tree are held back.
+    func testAStoppedScanShowsWhatItReachedAndSaysItIsIncomplete() throws {
+        // No scan is started here: a real one would deliver its own complete
+        // result for the same generation and replace the one under test.
+        let model = AppModel()
+        model.scanTargets = [root.path]
+        let whole = DiskScanner().scan(ScanOptions(rootPath: root.path))
+        var stats = whole.stats
+        stats.cancelled = true
+        stats.unscannedDirectories = 3
+        let result = ScanResult(store: whole.store, stats: stats, roots: whole.roots,
+                                rejectedRoots: whole.rejectedRoots)
+
+        model.applyResult(result, from: model.scanGeneration)
+
+        XCTAssertEqual(model.phase, .ready)
+        XCTAssertTrue(model.scanIsPartial)
+        XCTAssertFalse(model.stopping)
+        XCTAssertNotNil(model.tree)
+        XCTAssertNil(model.compare.alreadyScanned,
+                     "a comparison could be answered from half a tree")
+        model.open(.duplicates)
+        model.refreshSummarySync()
+        XCTAssertTrue(model.matchGroups.isEmpty, "copies were worked out from half a tree")
+    }
+
+    /// The walk marks what it was stopped before reaching, so a partial tree
+    /// can tell an empty folder from one nobody looked in.
+    func testAStoppedWalkMarksTheFoldersItNeverOpened() throws {
+        let scanner = DiskScanner()
+        scanner.cancelToken.cancel()
+        let result = scanner.scan(ScanOptions(rootPath: root.path))
+        XCTAssertTrue(result.stats.cancelled)
+        XCTAssertGreaterThan(result.stats.unscannedDirectories, 0)
+        XCTAssertTrue(result.store.flagSet(0).contains(.notScanned))
+    }
+
+    /// Scanning again from a finished scan asks first; from nothing it starts.
+    func testScanningAgainAsksOnlyWhenThereIsAScanToLose() throws {
+        let model = ready()
+        model.scanTargets = [root.path]
+        model.requestRescan()
+        XCTAssertNotNil(model.pendingRescan)
+        XCTAssertFalse(model.isScanning, "the scan on screen was thrown away without asking")
+        model.rescan()
+        XCTAssertNil(model.pendingRescan)
+        XCTAssertTrue(model.isScanning)
+        model.cancelScan()
     }
 
     // MARK: - What must not survive a rescan

@@ -71,7 +71,8 @@ public enum ScanReuse {
     /// sides of a comparison would disagree by exactly those bytes. Nothing in
     /// the flags says where the first link was, so any extra link is refused.
     private static func isWhole(_ store: NodeStore, _ root: Int32) -> Bool {
-        let blocking: NodeFlags = [.excluded, .mountPoint, .unreadable, .hardlinkDuplicate]
+        let blocking: NodeFlags = [.excluded, .mountPoint, .unreadable, .notScanned,
+                                   .hardlinkDuplicate]
         var stack: [Int32] = [root]
         while let node = stack.popLast() {
             let flags = store.flagSet(node)

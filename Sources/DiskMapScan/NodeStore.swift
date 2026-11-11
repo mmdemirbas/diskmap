@@ -16,6 +16,9 @@ public struct NodeFlags: OptionSet, Sendable {
     public static let excluded          = NodeFlags(rawValue: 1 << 7)
     /// Deleted, or replaced by a newer node after a live refresh.
     public static let removed           = NodeFlags(rawValue: 1 << 8)
+    /// Directory the walk was stopped before reaching. Nothing is known about
+    /// what is in it: it has no children and no size, and neither is a fact.
+    public static let notScanned        = NodeFlags(rawValue: 1 << 9)
 }
 
 /// Structure-of-arrays tree. At 12M inodes an object graph would cost GBs and

@@ -145,7 +145,10 @@ private struct ToolCommands: Commands {
     var body: some Commands {
         CommandMenu(loc[.tabHome]) {
             ForEach(ModuleTab.allCases) { tab in
-                Button(loc[tab.key]) { model?.openTool(tab) }
+                Button { model?.openTool(tab) } label: {
+                    Label { Text(loc[tab.key]) } icon: { tab.menuIcon }
+                }
+                .labelStyle(.titleAndIcon)
                     .keyboardShortcut(tab.shortcut, modifiers: [.command, .shift])
                     .disabled(model == nil)
             }
@@ -161,7 +164,7 @@ private struct ScanCommands: Commands {
         CommandMenu(loc[.scanMenu]) {
             Button(loc[.exclusions]) { model?.showExclusions = true }
             Divider()
-            Button(loc[.rescan]) { model?.scan() }
+            Button(loc[.rescan]) { model?.requestRescan() }
                 .keyboardShortcut("r", modifiers: .command)
             Divider()
             Button(loc[.goBack]) { model?.goBack() }

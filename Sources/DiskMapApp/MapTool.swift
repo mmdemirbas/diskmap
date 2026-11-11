@@ -18,6 +18,7 @@ struct MapTool: View {
     /// With two disks measured together, "the reconciliation" was one screen
     /// built from both and shown for either.
     @State private var explaining: VolumeInfo?
+    @State private var showUnreadable = false
 
     var body: some View {
         mapTab
@@ -42,7 +43,9 @@ struct MapTool: View {
     @ViewBuilder private var mapTab: some View {
         switch model.phase {
         case .idle:            StartView(model: model)
-        case .scanning(let p): ScanningView(progress: p) { model.stopScanning() }
+        case .scanning(let p): ScanningView(progress: p, stopping: model.stopping) {
+            model.stopScanning()
+        }
         case .failed(let msg): failure(msg)
         case .ready:           results
         }
@@ -56,6 +59,10 @@ struct MapTool: View {
             // read as a header belonging to all of them.
             ForEach(model.targetedVolumes) { v in
                 CapacityBar(volume: v) { explaining = v }
+                Divider()
+            }
+            if model.scanIsPartial {
+                partialBanner
                 Divider()
             }
             toolbar
@@ -85,6 +92,23 @@ struct MapTool: View {
             statusBar
         }
         .acceptsFolders(renderMode: model.renderMode) { model.measureAlso($0) }
+    }
+
+    /// Above everything the scan produced, for as long as it is on screen: a
+    /// stopped scan is true as far as it goes, and every number below it has
+    /// to be read knowing how far that was.
+    private var partialBanner: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(Palette.purgeable(scheme))
+            Text(loc.partialBanner(model.stats?.unscannedDirectories ?? 0))
+                .font(.system(size: 12))
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button(loc[.partialFinish]) { model.requestRescan() }.controlSize(.small)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 7)
+        .background(Palette.purgeable(scheme).opacity(0.12))
     }
 
     private var toolbar: some View {
@@ -128,16 +152,16 @@ struct MapTool: View {
                 .textFieldStyle(.roundedBorder).frame(width: 120)
                 .onChange(of: model.filterText) { _, _ in model.rebuild() }
 
-            Button { model.openFind() } label: { Image(systemName: "magnifyingglass") }
+            // Shortcuts to three other tools, each wearing the icon and the
+            // colour it has on its card and its tab.
+            Button { model.openFind() } label: { toolIcon(.search) }
                 .help(loc[.findTitle]).keyboardShortcut("f", modifiers: .command)
 
-            Button { model.openCompare() } label: {
-                Image(systemName: "rectangle.split.2x1")
-            }
-            .help(loc[.compareTitle])
+            Button { model.openCompare() } label: { toolIcon(.compare) }
+                .help(loc[.compareTitle])
 
             Button { model.openCleanup() } label: {
-                Label(loc[.freeUpSpace], systemImage: "sparkles")
+                HStack(spacing: 4) { toolIcon(.space); Text(loc[.freeUpSpace]) }
             }
             .help(loc[.freeUpSpace])
 
@@ -161,13 +185,17 @@ struct MapTool: View {
                 // goes back to the list of things to measure.
                 Button { model.requestNewScan() } label: { Image(systemName: "checklist") }
                     .help(loc[.newScanHelp])
-                Button { model.scan() } label: { Image(systemName: "arrow.clockwise") }
+                Button { model.requestRescan() } label: { Image(systemName: "arrow.clockwise") }
                     .help(loc[.rescan])
             }
 
             settingsMenu
         }
         .padding(.horizontal, 12).padding(.vertical, 7)
+    }
+
+    private func toolIcon(_ tool: ModuleTab) -> some View {
+        Image(systemName: tool.icon).foregroundStyle(tool.tint ?? .primary)
     }
 
     /// The synthetic root of a multi-folder scan has no path to show.
@@ -199,20 +227,65 @@ struct MapTool: View {
         .frame(width: 34)
     }
 
+    /// Why some folders are missing, which ones, and whether anything can be
+    /// done about it — the last being the part that depends on the access.
+    private func unreadableDetails(_ stats: ScanStats) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(model.hasFullDiskAccess ? loc[.protectedExplain] : loc[.fdaExplain])
+                .font(.system(size: 12))
+                .fixedSize(horizontal: false, vertical: true)
+            if !stats.unreadableSamples.isEmpty {
+                Text(loc[.unreadableExamples])
+                    .font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary)
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(stats.unreadableSamples.prefix(8), id: \.self) { path in
+                        Text(path).font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1).truncationMode(.middle)
+                    }
+                }
+            }
+            if !model.hasFullDiskAccess {
+                Button(loc[.openPrivacy]) { FileActions.openFullDiskAccessSettings() }
+                    .controlSize(.small)
+            }
+        }
+        .padding(14)
+        .frame(width: 380, alignment: .leading)
+    }
+
     private var statusBar: some View {
         HStack(spacing: 14) {
             if let s = model.stats {
                 Text(loc.itemCount(s.files + s.directories))
                 Text(loc.scannedIn(s.elapsed))
+                if s.cancelled {
+                    Text(loc[.partialStatus]).foregroundStyle(Palette.warning(scheme))
+                }
                 if model.rootsSpanVolumes {
                     Label(loc[.multipleVolumesNote], systemImage: "externaldrive")
                         .foregroundStyle(.secondary)
                 }
                 if s.unreadableDirectories > 0 {
-                    Button { FileActions.openFullDiskAccessSettings() } label: {
-                        Label(loc.unreadableWarning(s.unreadableDirectories), systemImage: "lock.fill")
+                    // Two different things end up in this count. Without Full
+                    // Disk Access it is the user's own data being withheld,
+                    // and granting access fixes it. With access it is what
+                    // macOS opens to no ordinary app at all — and telling
+                    // someone to grant what they have already granted reads
+                    // as the app being broken.
+                    Button { showUnreadable.toggle() } label: {
+                        Label(model.hasFullDiskAccess
+                              ? loc.unreadableProtected(s.unreadableDirectories)
+                              : loc.unreadableWarning(s.unreadableDirectories),
+                              systemImage: "lock.fill")
                     }
-                    .buttonStyle(.plain).foregroundStyle(Palette.warning(scheme))
+                    .buttonStyle(.plain)
+                    .foregroundStyle(model.hasFullDiskAccess
+                                     ? AnyShapeStyle(.secondary)
+                                     : AnyShapeStyle(Palette.warning(scheme)))
+                    .popover(isPresented: $showUnreadable, arrowEdge: .top) {
+                        unreadableDetails(s)
+                    }
                 }
             }
             Spacer()

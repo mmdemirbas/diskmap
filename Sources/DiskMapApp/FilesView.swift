@@ -315,6 +315,10 @@ struct FilesView: View {
                 Image(systemName: "lock.fill").foregroundStyle(Palette.warning(scheme))
                     .help(loc[.unreadableMark])
             }
+            if row.flags.contains(.notScanned) {
+                Image(systemName: "questionmark.circle.fill")
+                    .foregroundStyle(Palette.purgeable(scheme)).help(loc[.notScannedMark])
+            }
             Spacer(minLength: 0)
         }
         .font(.system(size: 9))

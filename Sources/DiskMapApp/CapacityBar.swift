@@ -406,17 +406,14 @@ struct ReconciliationSheet: View {
     /// the model stays free of UI language.
     private func localizedExplanations(_ r: Reconciliation) -> [String] {
         guard r.comparesToVolume else { return [loc[.foldersOnlyNote]] }
-        guard loc.active == .tr else { return r.explanations }
         var out: [String] = []
-        if r.snapshotCount > 0 {
-            out.append("\(r.snapshotCount) APFS anlık görüntüsü, silinmiş dosyaların bloklarını tutuyor.")
-        }
+        if r.snapshotCount > 0 { out.append(loc.snapshotsHold(r.snapshotCount)) }
         if r.unreadableDirectories > 0 {
-            out.append("\(r.unreadableDirectories) klasör okunamadı. Görmek için Tam Disk Erişimi verin.")
+            // Granting access is only advice while it has not been granted.
+            out.append(loc.unreadableExplanation(r.unreadableDirectories,
+                                                 hasAccess: FileActions.hasFullDiskAccess()))
         }
-        if r.unaccounted > 0 {
-            out.append("APFS klonları blokları paylaşır; klonlanmış baytlar disk tarafından bir kez sayılır ama birden çok adla görünebilir.")
-        }
+        if r.unaccounted > 0 { out.append(loc[.clonesNote]) }
         return out
     }
 }

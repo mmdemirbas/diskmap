@@ -220,6 +220,59 @@ final class L10n: ObservableObject {
             ? "\(fmt(n)) klasör okunamadı — Tam Disk Erişimi verin"
             : "\(count(n, "folder", "folders")) unreadable — grant Full Disk Access"
     }
+    /// With Full Disk Access already granted, what is left unread is what
+    /// macOS opens to no ordinary app. Said without a call to action, because
+    /// there is none to take.
+    func unreadableProtected(_ n: Int) -> String {
+        active == .tr
+            ? "\(fmt(n)) korumalı klasör sayılmadı"
+            : "\(count(n, "protected folder", "protected folders")) not counted"
+    }
+    func unreadableExplanation(_ n: Int, hasAccess: Bool) -> String {
+        if active == .tr {
+            return hasAccess
+                ? "\(fmt(n)) klasörü macOS yalnızca sisteme ya da başka bir kullanıcıya açıyor; içerikleri sayılamadı."
+                : "\(fmt(n)) klasör okunamadı. Görmek için Tam Disk Erişimi verin."
+        }
+        return hasAccess
+            ? "\(count(n, "folder is", "folders are")) open only to the system or to another user, so what is inside was not counted."
+            : "\(count(n, "folder", "folders")) could not be read. Grant Full Disk Access to see them."
+    }
+    func snapshotsHold(_ n: Int) -> String {
+        active == .tr
+            ? "\(fmt(n)) APFS anlık görüntüsü, silinmiş dosyaların bloklarını tutuyor."
+            : "\(count(n, "APFS local snapshot holds", "APFS local snapshots hold")) blocks from deleted files."
+    }
+    func partialBanner(_ n: Int) -> String {
+        active == .tr
+            ? "Tarama yarıda durduruldu: \(fmt(n)) klasör taranmadı. Buradaki boyutlar yalnızca taranan kısmı kapsıyor; geri kalanı hakkında bilgi yok."
+            : "The scan was stopped early: \(count(n, "folder was", "folders were")) not scanned. The sizes here cover only what was scanned; nothing is known about the rest."
+    }
+    /// One sentence for both ways of starting over: the button, and a folder
+    /// dropped onto a finished scan.
+    func rescanBody(lastScanSeconds: Double?, adding: Int) -> String {
+        var parts: [String] = []
+        if adding > 0 {
+            parts.append(active == .tr
+                ? "Bir klasör eklemek, her şeyin yeniden ölçülmesi demek."
+                : "Adding a folder means measuring everything again.")
+        }
+        parts.append(active == .tr
+            ? "Ekrandaki sonuçlar atılır ve tarama baştan başlar; bitene kadar hiçbir araç sonuç göstermez."
+            : "The results on screen are thrown away and the scan starts from the beginning. No tool has anything to show until it finishes.")
+        if let seconds = lastScanSeconds, seconds >= 1 {
+            let took = spokenDuration(seconds)
+            parts.append(active == .tr ? "Son tarama \(took) sürdü." : "The last scan took \(took).")
+        }
+        return parts.joined(separator: " ")
+    }
+    /// Seconds as something a person says: "42 s", "3 min 10 s".
+    func spokenDuration(_ seconds: Double) -> String {
+        let total = Int(seconds.rounded())
+        let (m, s) = (total / 60, total % 60)
+        if active == .tr { return m > 0 ? "\(m) dk \(s) sn" : "\(s) sn" }
+        return m > 0 ? "\(m) min \(s) s" : "\(s) s"
+    }
     func freedBytes(_ size: String) -> String {
         active == .tr ? "Çöp Kutusu'na taşındı · \(size) boşaldı" : "Moved to Trash · freed \(size)"
     }
@@ -476,6 +529,9 @@ final class L10n: ObservableObject {
         case filterByContent, askingTheIndex, indexHasNothingHere
         case needsAScan, chooseWhatToScan, copiesSubtitle
         case startOverTitle, startOverBody, startOverConfirm
+        case rescanTitle, rescanConfirm, stopScanHint, stoppingScan
+        case partialFinish, partialStatus, partialNeedsFull, partialTrashNote, notScannedMark
+        case protectedExplain, fdaExplain, unreadableExamples, clonesNote
         case alreadyCovered, forgetFolder
         case whereSpaceIs, whereSpaceIsSubtitle, capacity, used, freeReally, freeFinder
         case purgeableNote, writableNow, includesPurgeable
@@ -624,6 +680,26 @@ final class L10n: ObservableObject {
         .startOverBody: ("This throws away the scan and everything open with it, including the list of what was moved to the Trash — those items stay in the Trash, but this app can no longer put them back.",
                          "Bu, taramayı ve onunla birlikte açık olan her şeyi atar; Çöp Kutusu'na taşınanların listesi de buna dahildir — o öğeler Çöp Kutusu'nda kalır, ancak bu uygulama artık onları geri koyamaz."),
         .startOverConfirm: ("Start over", "Baştan başla"),
+        .rescanTitle: ("Scan again from the start?", "Baştan taransın mı?"),
+        .rescanConfirm: ("Scan again", "Baştan tara"),
+        .stopScanHint: ("Stopping keeps what has been scanned so far and shows it.",
+                        "Durdurursanız o ana kadar taranan kısım gösterilir."),
+        .stoppingScan: ("Stopping…", "Durduruluyor…"),
+        .partialFinish: ("Scan everything", "Tamamını tara"),
+        .partialStatus: ("stopped early — incomplete", "yarıda durduruldu — eksik"),
+        .partialNeedsFull: ("This needs a complete scan. A folder the scan did not reach looks empty, so copies and changes worked out from a stopped scan would be wrong.",
+                            "Bunun için tam tarama gerekir. Taramanın ulaşmadığı klasör boş görünür; yarıda kalmış bir taramadan çıkarılan kopyalar ve değişiklikler yanlış olurdu."),
+        .partialTrashNote: ("The scan was stopped early, so this folder may hold more than is counted here.",
+                            "Tarama yarıda durduruldu; bu klasörde burada sayılandan fazlası olabilir."),
+        .notScannedMark: ("Not scanned: the scan was stopped before it reached this folder, so its size is unknown",
+                          "Taranmadı: tarama bu klasöre ulaşmadan durduruldu, boyutu bilinmiyor"),
+        .protectedExplain: ("macOS opens these folders only to the system or to another user. Full Disk Access is already on and does not change that. What is inside them is missing from the totals.",
+                            "macOS bu klasörleri yalnızca sisteme ya da başka bir kullanıcıya açar. Tam Disk Erişimi zaten açık ve bunu değiştirmez. İçerikleri toplamlara dahil değil."),
+        .fdaExplain: ("Without Full Disk Access macOS withholds parts of your own data from apps — Mail, Messages, Safari and other apps' files. Turn it on in Privacy settings, then scan again.",
+                      "Tam Disk Erişimi olmadan macOS kendi verilerinizin bir kısmını uygulamalardan saklar: Mail, Mesajlar, Safari ve başka uygulamaların dosyaları. Gizlilik ayarlarından açıp yeniden tarayın."),
+        .unreadableExamples: ("SOME OF THEM", "BAZILARI"),
+        .clonesNote: ("APFS clones share blocks between files; cloned bytes are counted once by the volume but can appear under several names.",
+                      "APFS klonları blokları paylaşır; klonlanmış baytlar disk tarafından bir kez sayılır ama birden çok adla görünebilir."),
         .alreadyCovered: ("in a ticked disk", "işaretli bir diskin içinde"),
         .forgetFolder: ("Remove from the list", "Listeden çıkar"),
         .copiesSubtitle: ("Folders and files that appear more than once. Nothing is removed from here — every row opens the full list first.",
@@ -1001,8 +1077,8 @@ final class L10n: ObservableObject {
             "Karşılaştırma tamamlanmadan durduruldu, önce yeniden karşılaştırın"),
         .refuseNotRedundant: ("This copy holds something the other one does not",
                               "Bu kopyada ötekinde olmayan bir şey var"),
-        .refuseUnreadable: ("Some folders could not be read, so a mirror would propose deleting what it never saw. Grant Full Disk Access and compare again.",
-                            "Bazı klasörler okunamadı; yansıtma, hiç görmediği şeyleri silmeyi önerirdi. Tam Disk Erişimi verip yeniden karşılaştırın."),
+        .refuseUnreadable: ("Some folders could not be read, so a mirror would propose deleting what it never saw. If Full Disk Access is off, turn it on and compare again.",
+                            "Bazı klasörler okunamadı; yansıtma, hiç görmediği şeyleri silmeyi önerirdi. Tam Disk Erişimi kapalıysa açıp yeniden karşılaştırın."),
         .compareUnreadableWarning: ("Some folders could not be read, so this comparison is not complete",
                                     "Bazı klasörler okunamadı, bu karşılaştırma eksik"),
         .videoLabel: ("Video", "Video"),

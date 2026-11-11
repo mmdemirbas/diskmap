@@ -96,8 +96,12 @@ final class ReviewFlowTests: XCTestCase {
         model.requestBulkTrash()
         model.confirmBulkTrash()
 
-        XCTAssertTrue(model.summarizing,
-                      "the copy report was left showing a file that has just been trashed")
+        // The rows stay on screen while the report is recomputed, so the
+        // trashed file has to leave them at once rather than when that lands.
+        let listed = Set(model.matchGroups.joined())
+            .union(model.duplicates.flatMap { $0.copies.map(\.id) })
+        XCTAssertFalse(listed.contains(victim),
+                       "the copy report was left showing a file that has just been trashed")
     }
 
     // MARK: - The single item from a context menu

@@ -205,6 +205,12 @@ private struct RowView: View {
         if row.flags.contains(.unreadable) {
             Image(systemName: "lock.fill").font(.system(size: 9))
                 .foregroundStyle(Palette.warning(scheme))
+                .help(L10n.shared[.unreadableMark])
+        }
+        if row.flags.contains(.notScanned) {
+            Image(systemName: "questionmark.circle.fill").font(.system(size: 9))
+                .foregroundStyle(Palette.purgeable(scheme))
+                .help(L10n.shared[.notScannedMark])
         }
     }
 

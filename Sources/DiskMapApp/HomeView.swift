@@ -20,6 +20,12 @@ struct HomeView: View {
     /// its text was not written for.
     private static let card: CGFloat = 320
 
+    /// The tallest card's natural height, given to all of them. A blurb that
+    /// wraps to two lines made its card taller than a neighbour whose blurb
+    /// fits on one, and which of them wrapped changed with the window width
+    /// and the language — so the height is measured rather than guessed.
+    @State private var cardHeight: CGFloat = 0
+
     var body: some View {
         viewportScroller(renderMode: model.renderMode) {
             VStack(alignment: .leading, spacing: 18) {
@@ -28,6 +34,7 @@ struct HomeView: View {
                           alignment: .leading, spacing: 14) {
                     ForEach(ModuleTab.tools) { card($0) }
                 }
+                .onPreferenceChange(CardHeight.self) { cardHeight = $0 }
             }
             .padding(24)
         }
@@ -50,12 +57,16 @@ struct HomeView: View {
             HStack(alignment: .top, spacing: 12) {
                 // A fixed column, so every title starts at the same x whatever
                 // the glyph's width.
+                // The tool's own colour, the same one its tab and its menu
+                // entry carry. Kept when the tool cannot run yet: the colour
+                // says which tool this is, the note below says it needs a scan.
                 Image(systemName: tab.icon)
-                    .font(.system(size: 17))
-                    .foregroundStyle(blocked ? AnyShapeStyle(.tertiary)
-                                             : AnyShapeStyle(Color.accentColor))
-                    .frame(width: 26, alignment: .leading)
-                    .padding(.top, 1)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(tab.tint ?? .secondary)
+                    .frame(width: 32, height: 32)
+                    .background((tab.tint ?? .secondary).opacity(0.14),
+                                in: RoundedRectangle(cornerRadius: 8))
+                    .opacity(blocked ? 0.55 : 1)
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(loc[tab.key])
@@ -74,11 +85,16 @@ struct HomeView: View {
                 Spacer(minLength: 0)
             }
             .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // Measured before the shared height is applied, so the answer is
+            // what the card needs and not what it was last given.
+            .background(GeometryReader { geo in
+                Color.clear.preference(key: CardHeight.self, value: geo.size.height)
+            })
+            .frame(maxWidth: .infinity, minHeight: cardHeight, alignment: .topLeading)
             .background(Color(nsColor: .textBackgroundColor).opacity(0.6),
                         in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(open ? Color.accentColor.opacity(0.45)
+                .strokeBorder(open ? (tab.tint ?? .accentColor).opacity(0.55)
                                    : Color.secondary.opacity(0.18)))
             .contentShape(Rectangle())
         }
@@ -88,5 +104,13 @@ struct HomeView: View {
         // with no explanation on it.
         .help(loc[tab.blurb])
         .accessibilityLabel("\(loc[tab.key]). \(loc[tab.blurb])")
+    }
+}
+
+/// The tallest card, so every card can be that tall.
+private struct CardHeight: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }

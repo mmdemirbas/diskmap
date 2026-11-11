@@ -17,7 +17,9 @@ struct DuplicatesView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if model.summarizing {
+            if model.scanIsPartial {
+                NeedsFullScan(model: model)
+            } else if model.summarizing {
                 MatchProgressView(progress: model.reportProgress,
                                   phases: [.measuring, .signing, .folders, .files])
             } else if model.folderMatches.isEmpty && model.duplicates.isEmpty {
@@ -310,4 +312,27 @@ struct DuplicatesView: View {
         }
     }
 
+}
+
+/// Shown in place of a tool that would be wrong on a scan stopped early.
+///
+/// Copies and changes are both statements about what is *not* there — no
+/// second copy, nothing new since last time — and a stopped scan cannot make
+/// either. Saying so, with the way out, beats a list that looks like an answer.
+struct NeedsFullScan: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject private var loc = L10n.shared
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle")
+                .font(.system(size: 24)).foregroundStyle(Palette.purgeable(scheme))
+            Text(loc[.partialNeedsFull]).font(.callout).foregroundStyle(.secondary)
+                .multilineTextAlignment(.center).frame(maxWidth: 420)
+            Button(loc[.partialFinish]) { model.requestRescan() }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
 }
