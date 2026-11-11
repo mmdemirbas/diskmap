@@ -363,6 +363,7 @@ extension L10n {
         .verifyAgain: "Revérifier",
         .verifyIdentical: "contenu identique",
         .verifyStopped: "arrêté",
+        .verifyChanged: "modifié depuis la vérification",
         .reclaimable: "libérables",
         .computing: "Calcul…",
         .tabHome: "Outils",

@@ -251,7 +251,10 @@ struct VerifyStatus {
     var read: Int64 = 0
     var total: Int64 = 0
     var outcome: VerifyOutcome?
-    var running: Bool { outcome == nil }
+    /// Something in the match changed after the check began, so whatever the
+    /// check said — or was about to say — is no longer about these files.
+    var changed = false
+    var running: Bool { outcome == nil && !changed }
 }
 
 /// The folder hashes cover the whole tree and only change when the tree does,

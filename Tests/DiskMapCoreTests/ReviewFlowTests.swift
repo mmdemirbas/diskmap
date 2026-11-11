@@ -45,6 +45,54 @@ final class ReviewFlowTests: XCTestCase {
         })
     }
 
+    // MARK: - A verdict outlives a refresh only while its files do
+
+    /// Runs the run loop until the content check on this match has an answer.
+    private func waitForVerdict(_ model: AppModel, _ id: Int64) {
+        let deadline = Date().addingTimeInterval(10)
+        while model.verifications[id]?.outcome == nil, Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
+    }
+
+    /// The copy report refreshes whenever the disk moves, and it used to take
+    /// every verdict with it — so a check was cancelled by a change to a file
+    /// that had nothing to do with it. A verdict now stays while the files it
+    /// was read from are the same length and date, and goes when they are not.
+    func testAVerdictStaysUntilOneOfItsFilesChanges() throws {
+        try write("one/a.bin", 2_000_000)
+        try write("two/a.bin", 2_000_000)
+        try write("elsewhere/log.txt", 10)
+        let model = ready()
+        model.open(.duplicates)
+        model.refreshSummarySync()
+        let match = try XCTUnwrap(model.duplicates.first ?? nil)
+        let id = match.id
+
+        model.verifyMatch(id: id, nodes: match.copies.map(\.id))
+        waitForVerdict(model, id)
+        XCTAssertEqual(model.verifications[id]?.outcome?.identical, true)
+
+        // Something unrelated changes and the report is worked out again.
+        try Data(count: 500).write(to: root.appendingPathComponent("elsewhere/log.txt"))
+        model.tree?.refresh(directory: root.appendingPathComponent("elsewhere").path)
+        model.refreshSummarySync()
+        XCTAssertEqual(model.verifications[id]?.outcome?.identical, true,
+                       "a change elsewhere on the disk took the verdict away")
+
+        // One of the copies is rewritten at the same length, a day later.
+        let copy = root.appendingPathComponent("two/a.bin")
+        try Data(repeating: 7, count: 2_000_000).write(to: copy)
+        try fm.setAttributes([.modificationDate: Date().addingTimeInterval(86_400)],
+                             ofItemAtPath: copy.path)
+        model.tree?.refresh(directory: root.appendingPathComponent("two").path)
+        model.refreshSummarySync()
+
+        XCTAssertNil(model.verifications[id]?.outcome,
+                     "identical was left standing beside a file rewritten since the check")
+        XCTAssertEqual(model.verifications[id]?.changed, true)
+    }
+
     // MARK: - A report belongs to the tree that produced it
 
     /// Measuring something else must take the copy report with it.

@@ -359,6 +359,7 @@ extension L10n {
         .verifyAgain: "Erneut prüfen",
         .verifyIdentical: "Inhalte stimmen überein",
         .verifyStopped: "gestoppt",
+        .verifyChanged: "seit der Prüfung geändert",
         .reclaimable: "freigebbar",
         .computing: "Wird berechnet …",
         .tabHome: "Werkzeuge",

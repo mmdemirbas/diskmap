@@ -311,6 +311,7 @@ extension L10n {
         .verifyAgain: "再次检查",
         .verifyIdentical: "内容一致",
         .verifyStopped: "已停止",
+        .verifyChanged: "验证后已更改",
         .reclaimable: "可释放",
         .computing: "正在处理…",
         .tabHome: "工具",

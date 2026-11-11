@@ -67,10 +67,9 @@ final class ReportsModule: ObservableObject {
     /// thread and only when something is actually showing a report.
     func load(tree: LiveTree, root: Int32, physical: Bool,
               includeDuplicates: Bool, cache: SignatureCache) {
-        // Verdicts belong to the tree that produced them. Dropping the state
-        // without stopping the run would leave gigabytes of reading in flight
-        // for an answer nobody can see any more.
-        if includeDuplicates { cancelAllVerifications() }
+        // The checks this reload has to answer for: each is looked at again
+        // once the new report is in, against what its files were when it began.
+        let checks = includeDuplicates ? verifyPrints : [:]
         let asking = (tree: ObjectIdentifier(tree), root: root, physical: physical,
                       duplicates: includeDuplicates)
         // Quiet when the answer on screen is to this same question. Copies
@@ -98,16 +97,18 @@ final class ReportsModule: ObservableObject {
                     self?.progress = step
                 }
             }
-            let computed = await Task.detached(priority: .userInitiated) {
-                Self.report(tree: tree, root: root, physical: physical,
-                            includeDuplicates: includeDuplicates,
-                            cache: cache, revision: revision, onProgress: report)
+            let (computed, prints) = await Task.detached(priority: .userInitiated) {
+                let data = Self.report(tree: tree, root: root, physical: physical,
+                                       includeDuplicates: includeDuplicates,
+                                       cache: cache, revision: revision, onProgress: report)
+                return (data, Self.fingerprints(tree, checks))
             }.value
             guard !Task.isCancelled, let self else { return }
             self.shown = asking
             self.lastDuration = Date().timeIntervalSince(started)
             self.lastFinished = Date()
             self.apply(computed)
+            if includeDuplicates { self.settleChecks(checks, now: prints) }
         }
     }
 
@@ -117,9 +118,11 @@ final class ReportsModule: ObservableObject {
                            includeDuplicates: Bool, cache: SignatureCache) {
         task?.cancel()
         shown = (ObjectIdentifier(tree), root, physical, includeDuplicates)
+        let checks = includeDuplicates ? verifyPrints : [:]
         apply(Self.report(tree: tree, root: root, physical: physical,
                           includeDuplicates: includeDuplicates,
                           cache: cache, revision: tree.changeCount))
+        if includeDuplicates { settleChecks(checks, now: Self.fingerprints(tree, checks)) }
     }
 
     private func apply(_ computed: ReportData) {
@@ -195,9 +198,14 @@ final class ReportsModule: ObservableObject {
     /// it costs the bytes; the button says how many before you press it.
     func verifyMatch(id: Int64, nodes: [Int32], tree: LiveTree) {
         guard verifications[id]?.running != true else { return }
-        let plan = tree.withStore { DeepVerify.plan(store: $0, nodes: nodes) }
+        // Planned and fingerprinted under one lock, so the print describes
+        // exactly the files the plan is about to read.
+        let (plan, print) = tree.withStore {
+            (DeepVerify.plan(store: $0, nodes: nodes), Self.fingerprint($0, nodes))
+        }
         let token = CancelToken()
         verifyTokens[id] = token
+        verifyPrints[id] = (nodes, print)
         verifications[id] = VerifyStatus(read: 0, total: plan.bytes)
 
         Task { [weak self] in
@@ -209,10 +217,86 @@ final class ReportsModule: ObservableObject {
                     }
                 }
             }.value
-            guard let self else { return }
+            // Only while this run is still the one the row is waiting for.
+            // A check dropped because its files changed, or replaced by a
+            // second press, must not have its answer written over the row.
+            guard let self, self.verifyTokens[id] === token else { return }
             self.verifyTokens[id] = nil
             self.verifications[id]?.read = plan.bytes
             self.verifications[id]?.outcome = outcome
+        }
+    }
+
+    // MARK: - Which verdicts outlive a refresh
+
+    /// What each check was made against: the match's nodes, and a print of
+    /// every file under them as the tree knew it when the check began.
+    private var verifyPrints: [Int64: (nodes: [Int32], print: UInt64)] = [:]
+
+    /// A print of everything under these nodes: how many files and folders,
+    /// and each one's length and modification date.
+    ///
+    /// This is what lets a verdict outlive a report refresh. The report
+    /// refreshes because something on the disk moved, and nearly always that
+    /// something is elsewhere; dropping every verdict each time cancelled a
+    /// forty-gigabyte check because a log file grew. Dropping none would be
+    /// worse: a copy rewritten at the same length stays in the same match,
+    /// and "identical" would go on standing beside two files that no longer
+    /// are. So a verdict stays exactly as long as this print does.
+    ///
+    /// Length and date are what the Trash step itself checks before acting,
+    /// so this accepts no change that step would not. Sums rather than a
+    /// running hash, and no node ids: a relist may renumber or reorder
+    /// children that did not change, and that must not read as a change.
+    nonisolated static func fingerprint(_ store: NodeStore, _ nodes: [Int32]) -> UInt64 {
+        var sum: UInt64 = 0
+        var count: UInt64 = 0
+        var stack = nodes
+        while let node = stack.popLast() {
+            guard node >= 0, node < Int32(store.count),
+                  !store.flagSet(node).contains(.removed) else { continue }
+            count &+= 1
+            var piece = UInt64(bitPattern: Int64(store.mtime[Int(node)])) &* 0x9E37_79B9_7F4A_7C15
+            if store.isDirectory(node) {
+                stack.append(contentsOf: store.children(node))
+            } else {
+                piece ^= UInt64(bitPattern: store.totalLogical[Int(node)]) &* 0xC2B2_AE3D_27D4_EB4F
+            }
+            sum &+= piece ^ (piece >> 29)
+        }
+        return sum ^ (count &* 0x1656_67B1_9E37_79F9)
+    }
+
+    nonisolated static func fingerprints(
+        _ tree: LiveTree, _ checks: [Int64: (nodes: [Int32], print: UInt64)]) -> [Int64: UInt64] {
+        guard !checks.isEmpty else { return [:] }
+        return tree.withStore { store in checks.mapValues { fingerprint(store, $0.nodes) } }
+    }
+
+    /// After a report has landed: every check that began before it is either
+    /// still about the same files, or is dropped.
+    ///
+    /// Only the checks handed in are judged. One started while the report was
+    /// being worked out has a print newer than this report and waits for the
+    /// next.
+    private func settleChecks(_ checks: [Int64: (nodes: [Int32], print: UInt64)],
+                              now: [Int64: UInt64]) {
+        let listed = Set(folderMatches.map(\.id)).union(duplicates.map(\.id))
+        for (id, check) in checks where verifyPrints[id]?.print == check.print {
+            if !listed.contains(id) {
+                // No longer a match at all, so there is no row to speak on.
+                verifyTokens[id]?.cancel()
+                verifyTokens[id] = nil
+                verifyPrints[id] = nil
+                verifications[id] = nil
+            } else if now[id] != check.print {
+                // Still listed, and not the files that were checked. The row
+                // says so rather than going back to looking unchecked.
+                verifyTokens[id]?.cancel()
+                verifyTokens[id] = nil
+                verifyPrints[id] = nil
+                verifications[id] = VerifyStatus(changed: true)
+            }
         }
     }
 
@@ -224,6 +308,7 @@ final class ReportsModule: ObservableObject {
     func cancelAllVerifications() {
         for token in verifyTokens.values { token.cancel() }
         verifyTokens.removeAll()
+        verifyPrints.removeAll()
         verifications.removeAll()
     }
 

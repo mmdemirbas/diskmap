@@ -356,6 +356,7 @@ extension L10n {
         .verifyAgain: "Comprobar otra vez",
         .verifyIdentical: "el contenido coincide",
         .verifyStopped: "detenido",
+        .verifyChanged: "ha cambiado desde la verificación",
         .reclaimable: "se podría liberar",
         .computing: "Calculando…",
         .tabHome: "Herramientas",

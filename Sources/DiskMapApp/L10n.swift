@@ -812,7 +812,7 @@ final class L10n: ObservableObject {
         case blurbMap, blurbFiles, blurbSpace, blurbDuplicates
         case blurbCompare, blurbSearch, blurbChanges
         case duplicatesNote, duplicatesEmpty, reclaimable, sectionFolders, sectionFiles
-        case matchExact, verify, verifyAgain, verifyIdentical, verifyStopped
+        case matchExact, verify, verifyAgain, verifyIdentical, verifyStopped, verifyChanged
         case ageWeek, ageMonth, ageHalfYear, ageYear, ageTwoYears, ageOlder, staleNote
         case goBack, goForward, expandFolder, collapseFolder, foldersOnlyNote, chooseFolders, choosePanelMessage, dropFolders, orWord, scanWholeDisk
         case clearTargets, addMore, skippedTargets, multipleVolumesNote, targetsHeader
@@ -1253,6 +1253,7 @@ final class L10n: ObservableObject {
         .verifyAgain: ("Check again", "Yeniden bak"),
         .verifyIdentical: ("contents match", "içerikler aynı"),
         .verifyStopped: ("stopped", "durduruldu"),
+        .verifyChanged: ("changed since it was checked", "doğrulamadan sonra değişti"),
         .reclaimable: ("could be freed", "boşaltılabilir"),
         .computing: ("Working…", "Hesaplanıyor…"),
         .tabHome: ("Tools", "Araçlar"),

@@ -35,9 +35,6 @@ Left open by this round:
 
 - **Resume a stopped scan.** *Scan everything* starts over; walking only the
   folders marked not-scanned would finish it instead.
-- **A running content check is still cancelled when the copy report
-  refreshes.** Kept on purpose: a verdict belongs to the tree it was read
-  from. Needs a decision on whether a verdict may outlive a refresh.
 - **Byte units are not localised** (French expects "Go", not "GB").
 - None of this has been seen in the installed app, only in offscreen renders
   and tests.

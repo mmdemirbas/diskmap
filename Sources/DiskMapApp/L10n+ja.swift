@@ -321,6 +321,7 @@ extension L10n {
         .verifyAgain: "再確認",
         .verifyIdentical: "内容は一致",
         .verifyStopped: "停止",
+        .verifyChanged: "検証後に変更されました",
         .reclaimable: "解放可能",
         .computing: "処理中…",
         .tabHome: "ツール",

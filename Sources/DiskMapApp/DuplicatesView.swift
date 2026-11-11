@@ -267,6 +267,10 @@ struct DuplicatesView: View {
                     .font(.system(size: 10)).foregroundStyle(.secondary)
                 Button(loc[.cancel]) { model.cancelVerify(id: id) }
                     .controlSize(.small).buttonStyle(.borderless)
+            } else if status?.changed == true {
+                label("exclamationmark.arrow.triangle.2.circlepath", .orange, loc[.verifyChanged])
+                Button(loc[.verifyAgain]) { model.verifyMatch(id: id, nodes: copies.map(\.id)) }
+                    .controlSize(.small).buttonStyle(.borderless)
             } else if let outcome = status?.outcome {
                 verdict(outcome)
                 Button(loc[.verifyAgain]) { model.verifyMatch(id: id, nodes: copies.map(\.id)) }
