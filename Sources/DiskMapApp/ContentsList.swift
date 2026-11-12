@@ -218,6 +218,11 @@ private struct RowView: View {
         if row.flags.contains(.hardlinkDuplicate) {
             Image(systemName: "link").font(.system(size: 9)).foregroundStyle(.tertiary)
         }
+        if row.flags.contains(.cloned) {
+            Image(systemName: "square.on.square.dashed").font(.system(size: 9))
+                .foregroundStyle(.tertiary)
+                .tip(L10n.shared[.cloneMark])
+        }
         if row.flags.contains(.unreadable) {
             Image(systemName: "lock.fill").font(.system(size: 9))
                 .foregroundStyle(Palette.warning(scheme))

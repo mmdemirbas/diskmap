@@ -54,6 +54,10 @@ public enum Export {
         public var datalessLogical: Int64
         public var hardlinkDuplicates: Int
         public var hardlinkDuplicateLogical: Int64
+        /// Files that share blocks with others (APFS clones), and the bytes
+        /// `physical` leaves out because they are counted under another name.
+        public var clonedFiles: Int
+        public var cloneSharedBytes: Int64
         public var unreadableDirectories: Int
         public var elapsedSeconds: Double
         public var cancelled: Bool
@@ -155,6 +159,7 @@ public enum Export {
                 datalessFiles: stats.datalessCount, datalessLogical: stats.datalessLogical,
                 hardlinkDuplicates: stats.hardlinkDuplicates,
                 hardlinkDuplicateLogical: stats.hardlinkDuplicateLogical,
+                clonedFiles: stats.clonedFiles, cloneSharedBytes: stats.cloneSharedBytes,
                 unreadableDirectories: stats.unreadableDirectories,
                 elapsedSeconds: stats.elapsed, cancelled: stats.cancelled),
             volumes: volumes.map {
@@ -270,6 +275,7 @@ public enum Export {
         var marks: [String] = []
         if r.flags.contains(.dataless) { marks.append("dataless") }
         if r.flags.contains(.hardlinkDuplicate) { marks.append("hardlink") }
+        if r.flags.contains(.cloned) { marks.append("clone") }
         if r.flags.contains(.symlink) { marks.append("symlink") }
         if r.flags.contains(.compressed) { marks.append("compressed") }
         if r.flags.contains(.unreadable) { marks.append("unreadable") }

@@ -215,7 +215,8 @@ public enum Cleanup {
                     continue
                 }
 
-                if flags.contains(.dataless) || flags.contains(.hardlinkDuplicate) { continue }
+                if flags.contains(.dataless) || flags.contains(.hardlinkDuplicate)
+                    || flags.contains(.cloned) { continue }
                 if bytes >= thresholds.installer,
                    installerExtensions.contains(extensionOf(store.name(child))) {
                     installers.append(child); installerBytes += bytes

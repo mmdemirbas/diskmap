@@ -13,6 +13,10 @@ public struct FolderMatch: Sendable, Identifiable {
     public var exact: Bool
     public var sharedItems: Int
     public var comparedItems: Int
+    /// Bytes of one copy held by files that share their blocks with others
+    /// (APFS clones). Left out of `reclaimable`: removing a clone frees what
+    /// is its alone, and a folder duplicated in the Finder is all clones.
+    public var cloned: Int64 = 0
 }
 
 /// Folders that hold the same thing.
@@ -176,9 +180,10 @@ public enum FolderMatches {
             return []
         }
 
-        var matches = exactGroups(store, sig, candidates)
+        let clones = hasClones(store)
+        var matches = exactGroups(store, sig, candidates, clones: clones)
         matches += similarPairs(store, sig, candidates, threshold: similarity,
-                                exact: matches)
+                                exact: matches, clones: clones)
         span.end(["candidates": .int(Int64(candidates.count)),
                   "exact": .int(Int64(matches.filter(\.exact).count)),
                   "partial": .int(Int64(matches.filter { !$0.exact }.count)),
@@ -186,10 +191,32 @@ public enum FolderMatches {
         return Array(matches.sorted { $0.reclaimable > $1.reclaimable }.prefix(limit))
     }
 
+    // MARK: - Blocks shared with other files
+
+    /// Whether any file in the tree shares its blocks. Most trees have none,
+    /// and then nothing below needs to walk anything.
+    public static func hasClones(_ store: NodeStore) -> Bool {
+        let bit = NodeFlags.cloned.rawValue
+        return store.flags.contains { $0 & bit != 0 }
+    }
+
+    /// The bytes at and below `node` counted for files that share blocks.
+    public static func clonedBytes(_ store: NodeStore, below node: Int32) -> Int64 {
+        var total: Int64 = 0
+        var stack = [node]
+        while let next = stack.popLast() {
+            let flags = store.flagSet(next)
+            if flags.contains(.removed) { continue }
+            if store.isDirectory(next) { stack.append(contentsOf: store.children(next)) }
+            else if flags.contains(.cloned) { total += store.totalPhysical[Int(next)] }
+        }
+        return total
+    }
+
     // MARK: - Identical folders
 
     private static func exactGroups(_ store: NodeStore, _ sig: [UInt64],
-                                    _ candidates: [Int32]) -> [FolderMatch] {
+                                    _ candidates: [Int32], clones: Bool) -> [FolderMatch] {
         var buckets: [UInt64: [Int32]] = [:]
         for node in candidates { buckets[sig[Int(node)], default: []].append(node) }
         let groups = buckets.values.filter { $0.count > 1 }
@@ -212,9 +239,13 @@ public enum FolderMatches {
 
             let bytes = group.map { store.totalPhysical[Int($0)] }.min() ?? 0
             let items = Int(store.childCount[Int(group[0])])
+            let cloned = clones
+                ? min(bytes, group.map { clonedBytes(store, below: $0) }.max() ?? 0) : 0
             return FolderMatch(nodes: group.sorted { store.path($0) < store.path($1) },
-                               bytes: bytes, reclaimable: bytes * Int64(group.count - 1),
-                               exact: true, sharedItems: items, comparedItems: items)
+                               bytes: bytes,
+                               reclaimable: (bytes - cloned) * Int64(group.count - 1),
+                               exact: true, sharedItems: items, comparedItems: items,
+                               cloned: cloned)
         }
     }
 
@@ -225,7 +256,7 @@ public enum FolderMatches {
     /// changes exactly one of these entries.
     private static func similarPairs(_ store: NodeStore, _ sig: [UInt64],
                                      _ candidates: [Int32], threshold: Double,
-                                     exact: [FolderMatch]) -> [FolderMatch] {
+                                     exact: [FolderMatch], clones: Bool) -> [FolderMatch] {
         var exactGroupOf: [Int32: Int] = [:]
         for (index, match) in exact.enumerated() { for node in match.nodes { exactGroupOf[node] = index } }
 
@@ -291,10 +322,13 @@ public enum FolderMatches {
                 if pairKeys.contains(pack(pa, pb)) { return nil }
             }
             let compared = max(contents[a].count, contents[b].count)
+            let smaller = min(store.totalPhysical[Int(left)], store.totalPhysical[Int(right)])
+            let cloned = clones
+                ? min(smaller, max(clonedBytes(store, below: left), clonedBytes(store, below: right))) : 0
             return FolderMatch(nodes: store.path(left) < store.path(right) ? [left, right] : [right, left],
-                               bytes: min(store.totalPhysical[Int(left)], store.totalPhysical[Int(right)]),
-                               reclaimable: bytes, exact: false,
-                               sharedItems: items, comparedItems: compared)
+                               bytes: smaller,
+                               reclaimable: min(bytes, smaller - cloned), exact: false,
+                               sharedItems: items, comparedItems: compared, cloned: cloned)
         }
     }
 

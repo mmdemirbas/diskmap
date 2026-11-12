@@ -15,6 +15,16 @@ enum A {
     static let fileTotalSize: UInt32    = 0x0000_0002
     static let fileAllocSize: UInt32    = 0x0000_0004
 
+    /// With `optExtended` the fork bitmap carries the extended common
+    /// attributes instead of fork ones.
+    static let extPrivateSize: UInt32   = 0x0000_0008
+    static let extFlags: UInt32         = 0x0000_0200
+    static let extCloneRefs: UInt32     = 0x0000_1000
+    /// EF_MAY_SHARE_BLOCKS, in the extended flags.
+    static let mayShareBlocks: UInt64   = 0x0000_0001
+    /// FSOPT_ATTR_CMN_EXTENDED
+    static let optExtended: UInt64      = 0x0000_0020
+
     static let bitMapCount: UInt16      = 5
 }
 
@@ -37,6 +47,14 @@ public struct RawEntry {
     public    var logicalSize: Int64 = 0
     public    var physicalSize: Int64 = 0
     public    var error: UInt32 = 0
+    /// How many files are whole clones of one another, this one included: 1
+    /// for an ordinary file, more for an APFS clone and for the file it was
+    /// cloned from. 1 on a volume that does not say — and 1 again for a clone
+    /// that has been written to since, which the volume then tracks as a file
+    /// of its own even though most of its blocks are still shared.
+    public    var cloneRefs: UInt32 = 1
+    /// The volume's extended flags; bit 0 says the file may share blocks.
+    public    var extFlags: UInt64 = 0
 
     public     var isDir: Bool { objType == ObjType.dir.rawValue }
     public     var isSymlink: Bool { objType == ObjType.lnk.rawValue }
@@ -60,6 +78,68 @@ public struct RawEntry {
         return Int64(info.st_blocks) * 512
     }
 
+    /// Worth asking about: a whole clone, or a file the volume marks as
+    /// possibly sharing blocks. The mark is a hint and outlives the sharing,
+    /// so it selects who is asked, not what is concluded.
+    public var mightShareBlocks: Bool {
+        !isDir && (cloneRefs > 1 || extFlags & A.mayShareBlocks != 0)
+    }
+
+    /// What a file that may share blocks is counted as, and whether it does.
+    ///
+    /// Every name of a clone reports the full allocation, so adding sizes up
+    /// per name counts the shared blocks once per name: 69 clones of one
+    /// application read 113.5 GB where the disk held 4.6 GB, and a third of
+    /// the files under a development folder were clones worth 124 GB.
+    ///
+    /// A whole clone is counted as its share: the allocation split by the
+    /// number of clones. That needs no memory of what has been seen — no
+    /// keeper to choose, none to re-elect when it is deleted — and a family
+    /// lying wholly inside the scan adds up to what it holds; one that reaches
+    /// outside it shows its share. Nothing more is asked about it: a file the
+    /// volume still counts as a whole clone has no blocks of its own, and
+    /// asking each one cost two thirds on top of the walk where clones were
+    /// many.
+    ///
+    /// A clone written to since is no longer in a family the volume counts:
+    /// it reports one sharer, itself, while still sharing most of its blocks.
+    /// Who else holds them cannot be asked, so its size is left whole — too
+    /// high, as it always was — and it is only marked as sharing, which keeps
+    /// it from being offered as a copy worth removing. The volume's mark is a
+    /// hint that outlives the sharing, so for these the private size is asked
+    /// for, one file at a time; in the bulk read it made the whole walk two
+    /// to ten times slower.
+    public func sharedAccounting(allocated: Int64, in dirFD: Int32) -> (physical: Int64, shares: Bool) {
+        guard allocated > 0 else { return (allocated, false) }
+        let sharers = Int64(cloneRefs)
+        if sharers > 1 { return (allocated / sharers, true) }
+        guard let alone = privateSize(in: dirFD), alone < allocated else { return (allocated, false) }
+        return (allocated, true)
+    }
+
+    /// The bytes that belong to this file alone, or nil where the volume does
+    /// not say.
+    private func privateSize(in dirFD: Int32) -> Int64? {
+        var al = attrlist()
+        al.bitmapcount = A.bitMapCount
+        al.commonattr = A.cmnReturnedAttrs
+        al.forkattr = A.extPrivateSize
+        // length, the returned set, then the size.
+        var reply = (UInt32(0), attribute_set_t(), Int64(0))
+        let size = MemoryLayout.size(ofValue: reply)
+        let status = withUnsafeMutableBytes(of: &reply) { out in
+            getattrlistat(dirFD, name.assumingMemoryBound(to: CChar.self), &al,
+                          out.baseAddress, size, UInt(A.optExtended) | UInt(FSOPT_NOFOLLOW))
+        }
+        guard status == 0 else { return nil }
+        return withUnsafeBytes(of: &reply) { raw -> Int64? in
+            let returned = raw.loadUnaligned(fromByteOffset: 4, as: attribute_set_t.self)
+            guard returned.forkattr & A.extPrivateSize != 0 else { return nil }
+            return raw.loadUnaligned(fromByteOffset: 4 + MemoryLayout<attribute_set_t>.size,
+                                     as: Int64.self)
+        }
+    }
+
     /// Whether the directory open at `fd` is on a volume served from
     /// elsewhere: NFS, SMB, AFP, WebDAV.
     public static func isRemote(dirFD fd: Int32) -> Bool {
@@ -73,8 +153,14 @@ public final class BulkReader {
     static let bufferSize = 512 * 1024
     private let buffer = UnsafeMutableRawPointer.allocate(byteCount: BulkReader.bufferSize, alignment: 16)
     private var attrList: attrlist
+    /// Off once the system has refused the extended attributes.
+    private(set) var extended = true
 
-    public init() {
+    public convenience init() { self.init(extendedAttributes: A.extFlags | A.extCloneRefs) }
+
+    /// `extendedAttributes` is a parameter so a test can ask for one no
+    /// system knows and see the walk carry on without it.
+    init(extendedAttributes: UInt32) {
         var al = attrlist()
         al.bitmapcount = A.bitMapCount
         al.commonattr = A.cmnReturnedAttrs | A.cmnError | A.cmnName | A.cmnObjType
@@ -82,7 +168,7 @@ public final class BulkReader {
         al.volattr = 0
         al.dirattr = 0
         al.fileattr = A.fileLinkCount | A.fileTotalSize | A.fileAllocSize
-        al.forkattr = 0
+        al.forkattr = extendedAttributes
         attrList = al
     }
 
@@ -93,10 +179,22 @@ public final class BulkReader {
     public func enumerate(dirFD: Int32, _ body: (RawEntry) -> Void) -> Int32 {
         while true {
             let n = withUnsafeMutablePointer(to: &attrList) { alp in
-                getattrlistbulk(dirFD, alp, buffer, BulkReader.bufferSize, 0)
+                getattrlistbulk(dirFD, alp, buffer, BulkReader.bufferSize,
+                                extended ? A.optExtended : 0)
             }
             if n == 0 { return 0 }
-            if n < 0 { return errno }
+            if n < 0 {
+                // A system that does not know an attribute refuses the whole
+                // call — with ERANGE on macOS 15, for a bit outside the mask
+                // it knows. Losing the clone count costs accuracy on clones;
+                // losing the listing would cost the scan.
+                if extended, [EINVAL, ERANGE, ENOTSUP].contains(errno) {
+                    extended = false
+                    attrList.forkattr = 0
+                    continue
+                }
+                return errno
+            }
 
             var entry = UnsafeRawPointer(buffer)
             for _ in 0..<Int(n) {
@@ -139,6 +237,12 @@ public final class BulkReader {
                 }
                 if returned.fileattr & A.fileAllocSize != 0 {
                     e.physicalSize = f.loadUnaligned(as: Int64.self); f += 8
+                }
+                if returned.forkattr & A.extFlags != 0 {
+                    e.extFlags = f.loadUnaligned(as: UInt64.self); f += 8
+                }
+                if returned.forkattr & A.extCloneRefs != 0 {
+                    e.cloneRefs = f.loadUnaligned(as: UInt32.self); f += 4
                 }
 
                 if e.error == 0 && e.nameLen > 0 { body(e) }

@@ -807,6 +807,7 @@ final class L10n: ObservableObject {
         case tipVerify, tipReadsOnly, tipSelectExtras, tipTicksOnly, tipBulkTrash
         case tipTrashEffect, tipClearTicks, tipCompareTwo, tipReview, tipExclusions
         case tickForTrash, untickForTrash, tipTickListed
+        case cloneMark, matchClones, tipMatchClones
         case tipClearFilters, tipIncludeFolders, tipShowIt, tipKeepThis, tipCompareChoose
         case tipDirection, tipDirectionText, tipNothingYet, tipDateFilter, tipDecisions
         case tipPreview, tipPreviewEffect, tipCompareVerify, tipApplyEffect, tipTrashOne
@@ -1034,6 +1035,11 @@ final class L10n: ObservableObject {
             "Bütün işaretleri kaldırır. Hiçbir şey taşınmaz."),
         .tickForTrash: ("Tick for the Trash", "Çöp Kutusu için işaretle"),
         .untickForTrash: ("Untick", "İşareti kaldır"),
+        .cloneMark: ("Shares blocks with other files (an APFS clone), so its size is not what removing it frees. Moved to the Trash alone, it frees little or nothing.",
+            "Blokları başka dosyalarla ortak (APFS klonu); bu yüzden boyutu, kaldırılınca açılacak yer değildir. Tek başına Çöp Kutusu'na taşınırsa çok az yer açılır ya da hiç açılmaz."),
+        .matchClones: ("clones", "klon"),
+        .tipMatchClones: ("These folders share their blocks on disk (APFS clones). Removing the extras frees only what they do not share.",
+            "Bu klasörler diskte aynı blokları paylaşıyor (APFS klonu). Fazlalıkları kaldırmak yalnızca paylaşmadıkları kısmı açar."),
         .tipTickListed: ("Ticks or unticks every row listed here. Show more rows to reach the rest.",
             "Burada listelenen bütün satırları işaretler ya da işaretlerini kaldırır. Kalanlara ulaşmak için daha fazla satır gösterin."),
         .tipCompareTwo: ("Opens the two folders side by side, item by item.",

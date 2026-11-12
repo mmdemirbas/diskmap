@@ -52,8 +52,11 @@ public enum Duplicates {
                     onProgress(MatchProgress(phase: .files, done: seen, total: store.count))
                 }
                 if store.isDirectory(child) { stack.append(child); continue }
-                // Hard links share bytes already; placeholders hold none here.
-                if flags.contains(.hardlinkDuplicate) || flags.contains(.dataless) { continue }
+                // Hard links share bytes already, and so do clones: removing
+                // one frees nothing the other does not still hold.
+                // Placeholders hold none here.
+                if flags.contains(.hardlinkDuplicate) || flags.contains(.dataless)
+                    || flags.contains(.cloned) { continue }
 
                 let size = store.totalLogical[Int(child)]
                 guard size >= minimumSize else { continue }
@@ -101,8 +104,8 @@ public enum Duplicates {
     /// going is not counted again. A partial match adds the bytes its folders
     /// share, unless one of them is already going whole.
     ///
-    /// Still too high where copies are APFS clones, which share their blocks:
-    /// this adds up sizes, and a clone's size is not space it holds.
+    /// Files that share their blocks with others are left out: what removing
+    /// a clone frees is not its size.
     public static func reclaimable(store: NodeStore, folders: [FolderMatch],
                                    files: [DuplicateGroup]) -> Int64 {
         var going = Set<Int32>()
@@ -118,8 +121,12 @@ public enum Duplicates {
             return false
         }
 
+        let clones = FolderMatches.hasClones(store)
         var total: Int64 = 0
-        for node in going where !insideOneGoing(node) { total += store.totalPhysical[Int(node)] }
+        for node in going where !insideOneGoing(node) {
+            total += store.totalPhysical[Int(node)]
+                - (clones ? FolderMatches.clonedBytes(store, below: node) : 0)
+        }
         for match in folders where !match.exact {
             if match.nodes.contains(where: { going.contains($0) || insideOneGoing($0) }) { continue }
             total += match.reclaimable

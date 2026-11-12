@@ -581,9 +581,17 @@ public final class LiveTree: @unchecked Sendable {
             if e.isSymlink { fl.insert(.symlink) }
             if e.isDataless { fl.insert(.dataless) }
             if e.stFlags & UF_COMPRESSED_FLAG != 0 { fl.insert(.compressed) }
+            var physical = e.bytesOnDisk(in: fd, volumeIsRemote: remote)
+            if e.mightShareBlocks, !e.isDataless {
+                let counted = e.sharedAccounting(allocated: physical, in: fd)
+                if counted.shares {
+                    physical = counted.physical
+                    fl.insert(.cloned)
+                }
+            }
             entries.append(DirEntry(
                 name: Array(UnsafeRawBufferPointer(start: e.name, count: e.nameLen)),
-                logical: e.logicalSize, physical: e.bytesOnDisk(in: fd, volumeIsRemote: remote),
+                logical: e.logicalSize, physical: physical,
                 mtime: Int32(truncatingIfNeeded: e.mtime), flags: fl,
                 fileID: e.fileID, linkCount: e.linkCount))
         }

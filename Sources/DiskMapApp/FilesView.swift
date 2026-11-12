@@ -325,6 +325,10 @@ struct FilesView: View {
             if row.flags.contains(.hardlinkDuplicate) {
                 Image(systemName: "link").foregroundStyle(.tertiary).tip(loc[.hardlinkMark])
             }
+            if row.flags.contains(.cloned) {
+                Image(systemName: "square.on.square.dashed").foregroundStyle(.tertiary)
+                    .tip(loc[.cloneMark])
+            }
             if row.flags.contains(.symlink) {
                 Image(systemName: "arrow.turn.up.right").foregroundStyle(.tertiary)
                     .tip(loc[.symlinkMark])

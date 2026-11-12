@@ -19,6 +19,11 @@ public struct NodeFlags: OptionSet, Sendable {
     /// Directory the walk was stopped before reaching. Nothing is known about
     /// what is in it: it has no children and no size, and neither is a fact.
     public static let notScanned        = NodeFlags(rawValue: 1 << 9)
+    /// A file whose blocks are also another file's: an APFS clone, or the file
+    /// a clone was made from. Removing it alone frees less than its size —
+    /// often nothing. A whole clone's physical size is its share of the
+    /// blocks; one written to since still carries its full size.
+    public static let cloned            = NodeFlags(rawValue: 1 << 10)
 }
 
 /// Structure-of-arrays tree. At 12M inodes an object graph would cost GBs and

@@ -87,6 +87,7 @@ func cmdScan(_ paths: [String]) {
     logical (apparent) \(fmt(s.totalLogical))
     iCloud placeholder \(s.datalessCount) files, \(fmt(s.datalessLogical)) apparent but 0 on disk
     hardlink dupes     \(s.hardlinkDuplicates) extra links, \(fmt(s.hardlinkDuplicateLogical)) not double-counted
+    clones             \(s.clonedFiles) files sharing blocks, \(fmt(s.cloneSharedBytes)) not double-counted
     compressed         \(s.compressedCount)
     unreadable dirs    \(s.unreadableDirectories)
     skipped mounts     \(s.skippedMountPoints)

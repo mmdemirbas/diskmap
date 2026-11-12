@@ -82,6 +82,10 @@ public struct ScanStats: Sendable {
     /// Extra links to an inode already counted. Their bytes exist once.
     public var hardlinkDuplicates = 0
     public var hardlinkDuplicateLogical: Int64 = 0
+    /// Files that share blocks with others, and the bytes left out of the
+    /// physical total because another sharer's count already covers them.
+    public var clonedFiles = 0
+    public var cloneSharedBytes: Int64 = 0
     public var compressedCount = 0
     public var unreadableDirectories = 0
     /// Directories a stopped scan never opened. Zero unless `cancelled`.
@@ -102,6 +106,8 @@ public struct ScanStats: Sendable {
         datalessLogical += other.datalessLogical
         hardlinkDuplicates += other.hardlinkDuplicates
         hardlinkDuplicateLogical += other.hardlinkDuplicateLogical
+        clonedFiles += other.clonedFiles
+        cloneSharedBytes += other.cloneSharedBytes
         compressedCount += other.compressedCount
         unreadableDirectories += other.unreadableDirectories
         unscannedDirectories += other.unscannedDirectories
@@ -589,6 +595,8 @@ public final class DiskScanner {
                     pending.removeAll(keepingCapacity: true)
                     nameBuf.removeAll(keepingCapacity: true)
 
+                    var cloned = 0
+                    var cloneShared: Int64 = 0
                     _ = reader.enumerate(dirFD: fd) { e in
                         // The entry points into the reader's reusable buffer,
                         // which the next syscall overwrites. Copy the name now.
@@ -601,7 +609,16 @@ public final class DiskScanner {
                         if e.isDataless { flags.insert(.dataless) }
                         if e.stFlags & UF_COMPRESSED_FLAG != 0 { flags.insert(.compressed) }
 
-                        let physical = e.bytesOnDisk(in: fd, volumeIsRemote: remote)
+                        var physical = e.bytesOnDisk(in: fd, volumeIsRemote: remote)
+                        if e.mightShareBlocks, !e.isDataless {
+                            let counted = e.sharedAccounting(allocated: physical, in: fd)
+                            if counted.shares {
+                                cloned += 1
+                                cloneShared += physical - counted.physical
+                                physical = counted.physical
+                                flags.insert(.cloned)
+                            }
+                        }
 
                         pending.append(Pending(nameOffset: offset, nameLength: e.nameLen,
                                                logical: e.logicalSize, physical: physical,
@@ -635,6 +652,8 @@ public final class DiskScanner {
                     lock.lock()
                     stats.hardlinkDuplicates += hardlinks
                     stats.hardlinkDuplicateLogical += hardlinkLogical
+                    stats.clonedFiles += cloned
+                    stats.cloneSharedBytes += cloneShared
                     let base = Int32(store.count)
                     nameBuf.withUnsafeBufferPointer { nb in
                         let nbBase = nb.baseAddress!

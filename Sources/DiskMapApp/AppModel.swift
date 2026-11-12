@@ -244,6 +244,9 @@ struct FolderEntry: Identifiable {
     /// What verifying this match would read, so the button can say the price.
     let readBytes: Int64
     let copies: [PathRef]
+    /// Bytes of one copy that are APFS clones: on disk once however many
+    /// copies there are, and so no part of what removing the extras frees.
+    var cloned: Int64 = 0
 }
 
 /// Progress and verdict of a content check, keyed by the match it belongs to.

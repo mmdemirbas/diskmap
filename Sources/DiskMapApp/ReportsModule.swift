@@ -169,10 +169,11 @@ final class ReportsModule: ObservableObject {
             guard left.count != entry.copies.count else { return entry }
             guard left.count > 1 else { return nil }
             return FolderEntry(id: entry.id, name: entry.name, bytes: entry.bytes,
-                               reclaimable: entry.bytes * Int64(left.count - 1),
+                               reclaimable: (entry.bytes - entry.cloned) * Int64(left.count - 1),
                                exact: entry.exact, sharedItems: entry.sharedItems,
                                comparedItems: entry.comparedItems,
-                               readBytes: entry.bytes * Int64(left.count), copies: left)
+                               readBytes: entry.bytes * Int64(left.count), copies: left,
+                               cloned: entry.cloned)
         }
         matchGroups = folderMatches.map { $0.copies.map(\.id) }
             + duplicates.map { $0.copies.map(\.id) }
@@ -355,7 +356,8 @@ final class ReportsModule: ObservableObject {
                             exact: match.exact, sharedItems: match.sharedItems,
                             comparedItems: match.comparedItems,
                             readBytes: match.nodes.reduce(0) { $0 + store.totalPhysical[Int($1)] },
-                            copies: match.nodes.map { PathRef(id: $0, path: store.path($0)) })
+                            copies: match.nodes.map { PathRef(id: $0, path: store.path($0)) },
+                            cloned: match.cloned)
             }
             let found = Duplicates.find(store: store, root: root,
                                         insideMatched: matches,

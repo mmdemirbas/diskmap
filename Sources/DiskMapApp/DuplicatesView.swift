@@ -146,7 +146,7 @@ struct DuplicatesView: View {
 
     /// One layout for both sections, so the columns line up across them.
     private func row(id: Int64, reclaimable: Int64, name: String, note: String?,
-                     copies: Int, each: Int64) -> some View {
+                     noteTip: String = "", copies: Int, each: Int64) -> some View {
         HStack(spacing: 6) {
             Image(systemName: model.openMatches.contains(id) ? "chevron.down" : "chevron.right")
                 .font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
@@ -158,6 +158,7 @@ struct DuplicatesView: View {
                 .tip(name)
             if let note {
                 Text(note).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
+                    .tip(noteTip)
             }
             Spacer(minLength: 4)
             Text(loc.copyCount(copies)).font(.system(size: 10)).foregroundStyle(.secondary)
@@ -175,10 +176,16 @@ struct DuplicatesView: View {
     }
 
     private func folderRow(_ entry: FolderEntry) -> some View {
-        row(id: entry.id, reclaimable: entry.reclaimable, name: entry.name,
-            note: entry.exact ? loc[.matchExact]
-                              : loc.sharedItems(entry.sharedItems, entry.comparedItems),
-            copies: entry.copies.count, each: entry.bytes)
+        // A match made of clones says so in place of "identical": the
+        // folders are the same, and removing one of them frees next to
+        // nothing, which is the thing this column is read for.
+        let clones = entry.cloned > 0 && entry.cloned * 2 >= entry.bytes
+        return row(id: entry.id, reclaimable: entry.reclaimable, name: entry.name,
+                   note: clones ? loc[.matchClones]
+                       : entry.exact ? loc[.matchExact]
+                                     : loc.sharedItems(entry.sharedItems, entry.comparedItems),
+                   noteTip: clones ? loc[.tipMatchClones] : "",
+                   copies: entry.copies.count, each: entry.bytes)
     }
 
     private func fileRow(_ entry: DuplicateEntry) -> some View {
