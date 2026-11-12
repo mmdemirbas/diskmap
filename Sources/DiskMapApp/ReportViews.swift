@@ -46,6 +46,9 @@ struct LargestFilesView: View {
 
     private func row(_ file: LargeFile) -> some View {
         HStack(spacing: 8) {
+            // This is the list that answers "what should I delete", so it is
+            // one where several can be picked before anything is asked.
+            TrashTick(state: model.tickState(file.id)) { model.toggleChecked(file.id) }
             Text(shortBytes(file.bytes))
         .font(.system(size: 11, design: .monospaced))
         .frame(width: 78, alignment: .trailing)
@@ -55,10 +58,11 @@ struct LargestFilesView: View {
         Text(file.name).font(.system(size: 12)).lineLimit(1).truncationMode(.middle)
         Text(file.path).font(.system(size: 9)).foregroundStyle(.tertiary)
             .lineLimit(1).truncationMode(.head)
+            .tip(file.path)
             }
             Spacer(minLength: 4)
         }
-        .padding(.horizontal, 12).padding(.vertical, 3)
+        .padding(.leading, 6).padding(.trailing, 12).padding(.vertical, 3)
         .background(model.selection == file.id ? Color.accentColor.opacity(0.22) : .clear)
         .contentShape(Rectangle())
         .onTapGesture { model.select(file.id) }

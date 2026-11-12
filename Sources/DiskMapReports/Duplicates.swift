@@ -87,4 +87,43 @@ public enum Duplicates {
             .prefix(limit)
             .map { $0 }
     }
+
+    /// What trashing every extra copy would free, with nothing counted twice.
+    ///
+    /// Adding up each match's own figure overstates it wherever matches nest:
+    /// two folders that match as wholes, and a subfolder of one that also
+    /// matches a folder somewhere else, are two rows sharing the same bytes. A
+    /// scan of a whole disk listed 400 matches worth 842 GB; 256 of them sat
+    /// inside a member of another, and those were 582 GB of it.
+    ///
+    /// Counted the way the review would act: in every exact set the first copy
+    /// stays and the others go, and a copy inside a folder that is already
+    /// going is not counted again. A partial match adds the bytes its folders
+    /// share, unless one of them is already going whole.
+    ///
+    /// Still too high where copies are APFS clones, which share their blocks:
+    /// this adds up sizes, and a clone's size is not space it holds.
+    public static func reclaimable(store: NodeStore, folders: [FolderMatch],
+                                   files: [DuplicateGroup]) -> Int64 {
+        var going = Set<Int32>()
+        for match in folders where match.exact { going.formUnion(match.nodes.dropFirst()) }
+        for group in files { going.formUnion(group.nodes.dropFirst()) }
+
+        func insideOneGoing(_ node: Int32) -> Bool {
+            var up = store.parent[Int(node)]
+            while up >= 0 {
+                if going.contains(up) { return true }
+                up = store.parent[Int(up)]
+            }
+            return false
+        }
+
+        var total: Int64 = 0
+        for node in going where !insideOneGoing(node) { total += store.totalPhysical[Int(node)] }
+        for match in folders where !match.exact {
+            if match.nodes.contains(where: { going.contains($0) || insideOneGoing($0) }) { continue }
+            total += match.reclaimable
+        }
+        return total
+    }
 }

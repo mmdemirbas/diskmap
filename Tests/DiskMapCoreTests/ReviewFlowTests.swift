@@ -3,6 +3,7 @@ import XCTest
 @testable import DiskMapApp
 import DiskMapCore
 @testable import DiskMapScan
+@testable import DiskMapReports
 
 /// The path from ticking something to a plan on screen.
 ///
@@ -462,5 +463,104 @@ final class ReviewFlowTests: XCTestCase {
         XCTAssertNil(model.reviewing)
         XCTAssertNil(model.reviewPlan)
         XCTAssertFalse(model.checked.isEmpty, "closing the list is not the same as unticking")
+    }
+
+    // MARK: - One list, whichever screen ticked it
+
+    /// A file ticked in the files table is not a copy of anything, so no
+    /// report has to vouch for it. A report reloading used to drop it.
+    func testAPlainTickOutlivesAReportReload() throws {
+        try write("big.bin", 400_000)
+        try write("other.bin", 300_000)
+        let model = ready()
+        let victim = try node(model, "big.bin")
+        model.open(.duplicates)
+
+        model.toggleChecked(victim)
+        model.refreshSummarySync()
+
+        XCTAssertEqual(model.checked, [victim])
+    }
+
+    /// A tick made on a copy is only good while the set it belonged to
+    /// stands. With the set gone, what was an extra may be the only one left.
+    func testACopyTickGoesWhenItsSetDoes() throws {
+        try write("a/photo.bin", 300_000)
+        try write("b/other.bin", 310_000)
+        let model = ready()
+        let left = try node(model, "a/photo.bin"), right = try node(model, "b/other.bin")
+        model.open(.duplicates)
+        // Listed as copies by the last report, and not by the next one.
+        model.matchGroups = [[left, right]]
+        model.toggleChecked(left)
+
+        model.refreshSummarySync()
+
+        XCTAssertTrue(model.checked.isEmpty, "a tick outlived the set that vouched for it")
+    }
+
+    /// Opening a suggestion for a look replaced whatever had been ticked by
+    /// hand. The hand-made ticks are set aside and come back.
+    func testASuggestionGivesBackTheTicksItSetAside() throws {
+        try write("mine.bin", 400_000)
+        try write("cache/blob.bin", 500_000)
+        let model = ready()
+        let mine = try node(model, "mine.bin"), blob = try node(model, "cache/blob.bin")
+        model.toggleChecked(mine)
+
+        model.review(CleanupSuggestion(kind: .appCaches, safety: .comesBack, bytes: 500_000,
+                                       nodes: [blob], itemCount: 1))
+        XCTAssertEqual(model.checked, [blob], "the review is of the suggestion alone")
+        XCTAssertEqual(try XCTUnwrap(model.reviewPlan).items.map(\.node), [blob])
+
+        model.cancelBulkTrash()
+
+        XCTAssertEqual(model.checked, [mine])
+    }
+
+    /// The ticks set aside name nodes of the tree they were made in.
+    func testTicksSetAsideDoNotSurviveANewTree() throws {
+        try write("mine.bin", 400_000)
+        try write("cache/blob.bin", 500_000)
+        let model = ready()
+        model.toggleChecked(try node(model, "mine.bin"))
+        model.review(CleanupSuggestion(kind: .appCaches, safety: .comesBack, bytes: 500_000,
+                                       nodes: [try node(model, "cache/blob.bin")], itemCount: 1))
+
+        model.adopt(LiveTree(result: DiskScanner().scan(ScanOptions(rootPath: root.path))))
+        model.cancelBulkTrash()
+
+        XCTAssertTrue(model.checked.isEmpty, "a tick from the previous tree came back into this one")
+    }
+
+    // MARK: - What the copies come to
+
+    /// Two folders that match whole, and a subfolder of each that also matches
+    /// a third somewhere else: two rows, sharing bytes. The total counts what
+    /// would go once.
+    func testReclaimableDoesNotCountNestedMatchesTwice() throws {
+        for side in ["a", "b"] {
+            try write("\(side)/set/one.bin", 600_000)
+            try write("\(side)/set/two.bin", 700_000)
+            try write("\(side)/extra.bin", 900_000)
+        }
+        try write("c/set/one.bin", 600_000)
+        try write("c/set/two.bin", 700_000)
+        try write("c/unrelated.bin", 1_100_000)
+        let model = ready()
+
+        let (rows, total, expected) = try XCTUnwrap(model.tree).withStore { store -> (Int64, Int64, Int64) in
+            let folders = FolderMatches.find(store: store, root: 0, minimumSize: 100_000)
+            let files = Duplicates.find(store: store, root: 0, minimumSize: 100_000,
+                                        insideMatched: folders)
+            let b = store.find(path: self.root.appendingPathComponent("b").path)!
+            let cSet = store.find(path: self.root.appendingPathComponent("c/set").path)!
+            return (folders.reduce(0) { $0 + $1.reclaimable } + files.reduce(0) { $0 + $1.reclaimable },
+                    Duplicates.reclaimable(store: store, folders: folders, files: files),
+                    store.totalPhysical[Int(b)] + store.totalPhysical[Int(cSet)])
+        }
+
+        XCTAssertGreaterThan(rows, total, "the fixture has no nested match, so this proves nothing")
+        XCTAssertEqual(total, expected, "one whole copy of the pair and the third copy of the set")
     }
 }

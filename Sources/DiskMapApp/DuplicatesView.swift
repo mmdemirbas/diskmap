@@ -12,8 +12,12 @@ import SwiftUI
 struct DuplicatesView: View {
     @ObservedObject var model: AppModel
     @ObservedObject private var loc = L10n.shared
+    /// Matches whose every copy is listed. A set of two hundred copies opened
+    /// as two hundred rows pushed everything after it out of reach.
+    @State private var fullyListed: Set<Int64> = []
 
     private static let rowHeight: CGFloat = 30
+    private static let pathsAtFirst = 12
 
     var body: some View {
         VStack(spacing: 0) {
@@ -30,10 +34,6 @@ struct DuplicatesView: View {
                 header
                 Divider()
                 list
-                if !model.checked.isEmpty {
-                    Divider()
-                    actionBar
-                }
             }
         }
         .acceptsFolders(renderMode: model.renderMode) { model.measureAlso($0) }
@@ -48,6 +48,10 @@ struct DuplicatesView: View {
                 Text(loc[.duplicatesNote]).font(.system(size: 10))
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
+                // Up here, where it is always in view: it used to be the last
+                // row of the list, a long scroll below whatever was being read.
+                Text("\(shortBytes(model.copiesReclaimable)) \(loc[.reclaimable])")
+                    .font(.system(size: 10, weight: .medium)).fixedSize()
                 // The way out of ticking a long list one path at a time: every
                 // extra ticked, and the review opened, where a whole folder can
                 // be decided at once.
@@ -70,20 +74,6 @@ struct DuplicatesView: View {
             .font(.system(size: 9)).foregroundStyle(.tertiary)
         }
         .padding(.horizontal, 12).padding(.top, 7).padding(.bottom, 5)
-    }
-
-    private var total: Int64 {
-        model.folderMatches.reduce(0) { $0 + $1.reclaimable }
-            + model.duplicates.reduce(0) { $0 + $1.reclaimable }
-    }
-
-    private var summaryRow: some View {
-        HStack {
-            Spacer()
-            Text("\(shortBytes(total)) \(loc[.reclaimable])")
-                .font(.system(size: 10)).foregroundStyle(.tertiary)
-        }
-        .padding(.horizontal, 12).padding(.vertical, 8)
     }
 
     private func sectionHeader(_ title: String, _ count: Int) -> some View {
@@ -118,7 +108,6 @@ struct DuplicatesView: View {
                         ForEach(model.duplicates.prefix(fits - folders)) { fileRow($0) }
                     }
                     Spacer(minLength: 0)
-                    summaryRow
                 }
             }
         } else {
@@ -148,7 +137,6 @@ struct DuplicatesView: View {
                             sectionHeader(loc[.sectionFiles], model.duplicates.count)
                         }
                     }
-                    summaryRow
                 }
             }
         }
@@ -167,6 +155,7 @@ struct DuplicatesView: View {
                 .font(.system(size: 11, design: .monospaced))
                 .frame(width: 66, alignment: .trailing)
             Text(name).font(.system(size: 12)).lineLimit(1).truncationMode(.middle)
+                .tip(name)
             if let note {
                 Text(note).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
             }
@@ -204,51 +193,32 @@ struct DuplicatesView: View {
         // The actions first, then the copies. Below a long list of paths the
         // buttons that act on the match were a screen away from its name.
         verifyRow(id, copies, readBytes, folders)
-        ForEach(copies) { copy in pathRow(copy) }
-    }
-
-    /// What is ticked, what it comes to, and the way out. It only appears when
-    /// something is ticked, so the panel is not carrying a delete button while
-    /// you are only reading.
-    private var actionBar: some View {
-        HStack(spacing: 10) {
-            Text(loc.selectedForRemoval(model.checked.count, shortBytes(model.checkedBytes)))
-                .font(.system(size: 11, weight: .medium))
-            Spacer(minLength: 4)
-            Button(loc[.clearSelection]) { model.clearChecked() }
+        // The first dozen, then the rest on request. Every copy is still one
+        // click away, and the next match is no longer a long scroll below.
+        let all = fullyListed.contains(id) || copies.count <= Self.pathsAtFirst + 2
+        ForEach(all ? copies : Array(copies.prefix(Self.pathsAtFirst))) { copy in pathRow(copy) }
+        if !all {
+            Button(loc.showMoreRows(copies.count - Self.pathsAtFirst)) { fullyListed.insert(id) }
                 .controlSize(.small).buttonStyle(.borderless)
-                .tip(loc[.tipClearTicks])
-            Button(loc[.moveSelectedToTrash]) { model.requestBulkTrash() }
-                .controlSize(.small)
-                .tip(loc[.moveSelectedToTrash], loc[.tipBulkTrash],
-                     effect: .caution(loc[.tipTrashEffect]))
+                .padding(.leading, 34).padding(.vertical, 3)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(Color(nsColor: .controlBackgroundColor))
     }
 
     /// One copy. The first is not marked as the one to keep on purpose — this
     /// match is a candidate, so which copy is the real one is your call.
     private func pathRow(_ copy: PathRef) -> some View {
-        let ticked = model.checked.contains(copy.id)
         // The last surviving copy cannot be ticked at all. Refusing at the tick
         // says why while the selection is still small enough to understand.
-        let neverTouch = !ticked && model.isNeverTouch(copy.id)
-        let blocked = neverTouch || (!ticked && model.wouldBeTheLastCopy(copy.id))
-        return HStack(spacing: 8) {
-            Image(systemName: ticked ? "checkmark.square.fill" : "square")
-                .font(.system(size: 11))
-                .foregroundStyle(blocked ? AnyShapeStyle(.quaternary)
-                                         : AnyShapeStyle(ticked ? Color.accentColor : Color.secondary))
-                .frame(width: 13)
-                .onTapGesture { if !blocked { model.toggleChecked(copy.id) } }
-                .tip(neverTouch ? loc[.refuseExcluded] : (blocked ? loc[.keepsOneCopy] : ""))
+        HStack(spacing: 4) {
+            TrashTick(state: model.tickState(copy.id)) { model.toggleChecked(copy.id) }
             Text(copy.path)
                 .font(.system(size: 10)).foregroundStyle(.secondary)
                 .lineLimit(1).truncationMode(.head)
+                .tip(copy.path)
             Spacer(minLength: 4)
         }
-        .padding(.leading, 21).padding(.trailing, 12).padding(.vertical, 3)
+        .padding(.leading, 17).padding(.trailing, 12)
         .background(model.selection == copy.id ? Color.accentColor.opacity(0.22) : .clear)
         .contentShape(Rectangle())
         .onTapGesture { model.select(copy.id) }

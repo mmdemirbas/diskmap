@@ -24,6 +24,7 @@ struct FilesView: View {
     /// row. Name and folder share what is left, so both are readable at any
     /// window width and neither ever moves against the other.
     private enum W {
+        static let tick: CGFloat = TrashTick.width
         static let kind: CGFloat = 96
         /// Fixed rather than sharing the surplus with the folder. Both flexible
         /// meant an even split, which left half the name column empty while the
@@ -162,6 +163,14 @@ struct FilesView: View {
 
     private var columnHeader: some View {
         HStack(spacing: 8) {
+            // One tick for the rows listed. Narrow the list with the filters
+            // above, tick it here: that is the answer to a few hundred files
+            // of one kind, which used to be a context menu and a dialog each.
+            TickBox(state: listedTicks) {
+                model.setChecked(model.files.page.rows.map(\.node), going: listedTicks == .none)
+            }
+            .frame(width: W.tick)
+            .tip(loc[.tickForTrash], loc[.tipTickListed], effect: .safe(loc[.tipTicksOnly]))
             sortable(.kind, loc[.kind], width: W.kind, alignment: .leading)
             sortable(.name, loc[.name], width: W.name, alignment: .leading)
             Text(loc[.folder]).frame(maxWidth: .infinity, alignment: .leading)
@@ -173,6 +182,14 @@ struct FilesView: View {
         .font(.system(size: 10, weight: .semibold))
         .foregroundStyle(.tertiary)
         .padding(.horizontal, 14).padding(.vertical, 6)
+    }
+
+    /// Whether the rows listed are all ticked, none, or some.
+    private var listedTicks: AppModel.RowInclusion {
+        let rows = model.files.page.rows
+        let ticked = rows.reduce(0) { $0 + (model.checked.contains($1.node) ? 1 : 0) }
+        if ticked == 0 { return .none }
+        return ticked == rows.count ? .all : .some
     }
 
     /// A heading that is also the control for it. The arrow holds its place on
@@ -242,6 +259,7 @@ struct FilesView: View {
 
     private func rowView(_ row: FileRow) -> some View {
         HStack(spacing: 8) {
+            TrashTick(state: model.tickState(row.node)) { model.toggleChecked(row.node) }
             HStack(spacing: 5) {
                 Image(systemName: row.isDirectory ? "folder.fill" : row.category.glyph)
                     .font(.system(size: 10))
@@ -259,12 +277,14 @@ struct FilesView: View {
             Text(row.name).font(.system(size: 12))
                 .lineLimit(1).truncationMode(.middle)
                 .frame(width: W.name, alignment: .leading)
+                .tip(row.name)
 
             // Truncated from the head: the end of a path is what says which of
             // eleven files called `config.json` this one is.
             Text(row.folder).font(.system(size: 10)).foregroundStyle(.tertiary)
                 .lineLimit(1).truncationMode(.head)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .tip(row.folder)
 
             Text(shortBytes(row.physical))
                 .font(.system(size: 11, design: .monospaced))

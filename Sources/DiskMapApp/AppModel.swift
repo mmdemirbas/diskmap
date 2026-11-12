@@ -287,6 +287,7 @@ struct ReportData {
     var largest: [LargeFile]
     var duplicates: [DuplicateEntry]
     var folders: [FolderEntry]
+    var reclaimable: Int64 = 0
 }
 
 struct ItemInfo: Equatable {
@@ -798,6 +799,8 @@ final class AppModel: ObservableObject {
     /// The groups the open review is judged against — the panel's matches, or
     /// the ones a suggestion came from.
     private var reviewGroups: [[Int32]] = []
+    /// The hand-made ticks, while a suggestion's own list is under review.
+    private var ticksSetAside: Set<Int32>?
     /// Not a constant so the offscreen renderer can point it at a fixture; a
     /// warning nobody can render is a warning nobody has checked.
     var syncRoots = SyncRoots.detected()
@@ -868,6 +871,7 @@ final class AppModel: ObservableObject {
     var matchGroups: [[Int32]] {
         get { reports.matchGroups } set { reports.matchGroups = newValue }
     }
+    var copiesReclaimable: Int64 { reports.reclaimable }
 
     /// Offscreen rendering has no async phase, so layout must run inline.
     var renderMode = false
@@ -919,16 +923,28 @@ final class AppModel: ObservableObject {
         // A tick refers to a node in the report that produced it — unless a
         // review is open, in which case it refers to a decision being made.
         //
-        // A tick survives a reload only where the fresh report still lists
-        // that node as a copy. Node ids are stable within one tree, so it is
-        // the same file and the new report vouches for it; everything else is
-        // dropped, as all of them used to be — which, now that a report
-        // refreshes itself as the disk moves, wiped a half-made selection
-        // from under the pointer.
-        reports.onLoaded = { [weak self] in
+        // A tick on a copy survives a reload only where the fresh report still
+        // lists that node as a copy. Node ids are stable within one tree, so
+        // it is the same file and the new report vouches for it. A tick whose
+        // set has gone is dropped: its twin may have been deleted, and what
+        // was an extra is then the only one left.
+        //
+        // A tick that no report ever listed as a copy — made in the files
+        // table or the largest list — is a plain "this one", and stays for as
+        // long as the file does. Dropping those as well meant a selection
+        // built in one tool was wiped by a refresh in another.
+        reports.onLoaded = { [weak self] before in
             guard let self, self.reviewing == nil, !self.checked.isEmpty else { return }
             let listed = Set(self.reports.matchGroups.joined())
-            self.checked = self.checked.intersection(listed)
+            let wereCopies = Set(before.joined())
+            let standing: Set<Int32> = self.tree?.withStore { store in
+                self.checked.filter {
+                    $0 > 0 && $0 < Int32(store.count) && !store.flagSet($0).contains(.removed)
+                }
+            } ?? []
+            self.checked = self.checked.filter {
+                listed.contains($0) || (!wereCopies.contains($0) && standing.contains($0))
+            }
         }
         changesRelay = changes.objectWillChange.sink { [weak self] in
             self?.objectWillChange.send()
@@ -1406,6 +1422,7 @@ final class AppModel: ObservableObject {
         rootsSpanVolumes = false
         map.clear()
         checked = []
+        ticksSetAside = nil
         reviewing = nil
         space.clear()
         files.clear()
@@ -1451,7 +1468,9 @@ final class AppModel: ObservableObject {
         // list was cleared by that callback, which left a window between a scan
         // ending and its report loading where a tick pointed at whatever now
         // sat at that index — and the tick list is what feeds the bulk Trash.
+        // The ticks set aside for a suggestion's review name the same nodes.
         checked = []
+        ticksSetAside = nil
         space.clear()
         reports.clear()
         files.dropRows()
@@ -1564,6 +1583,16 @@ final class AppModel: ObservableObject {
         if checked.contains(node) { checked.remove(node) }
         else if !wouldBeTheLastCopy(node), !isNeverTouch(node) { checked.insert(node) }
         if reviewing != nil { refreshReviewPlan() }
+    }
+
+    /// Whether a row is ticked for the Trash, and the reason when it cannot be.
+    /// One answer for every list that carries a tick, so a row refused in one
+    /// of them is refused, in the same words, in all of them.
+    func tickState(_ node: Int32) -> (ticked: Bool, refusal: String?) {
+        if checked.contains(node) { return (true, nil) }
+        if isNeverTouch(node) { return (false, L10n.shared[.refuseExcluded]) }
+        if wouldBeTheLastCopy(node) { return (false, L10n.shared[.keepsOneCopy]) }
+        return (false, nil)
     }
 
     /// True when the never-touch list covers this node.
@@ -1786,6 +1815,12 @@ final class AppModel: ObservableObject {
         // Stays on the tool it was asked from. This used to bring the map
         // forward first, so cancelling the review left the user on a different
         // screen from the one they had been reading.
+        //
+        // What was ticked by hand is set aside, not replaced. This used to
+        // overwrite it, so thirty ticks made in the copies list were gone the
+        // moment a suggestion was opened for a look. They come back when the
+        // review closes, whichever way it closes.
+        if ticksSetAside == nil { ticksSetAside = checked }
         checked = Set(suggestion.nodes)
         Telemetry.record("cleanup.review", ["kind": .text(suggestion.kind.rawValue),
                                             "items": .int(Int64(suggestion.itemCount)),
@@ -1925,6 +1960,10 @@ final class AppModel: ObservableObject {
         reviewing = nil
         reviewPlan = nil
         reviewRefusal = nil
+        if let before = ticksSetAside {
+            checked = before
+            ticksSetAside = nil
+        }
     }
 
     var reviewRefusalText: String? { reviewRefusal.map(localizedRefusal) }

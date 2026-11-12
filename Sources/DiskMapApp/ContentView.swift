@@ -43,7 +43,13 @@ struct ContentView: View {
     @ObservedObject private var loc = L10n.shared
 
     var body: some View {
-        ToolDockView(model: model)
+        VStack(spacing: 0) {
+            ToolDockView(model: model)
+            if !model.checked.isEmpty {
+                Divider()
+                TrashBasketBar(model: model)
+            }
+        }
         // The map's toolbar carries the breadcrumb plus five controls; below
         // this the breadcrumb is squeezed to nothing before anything else
         // gives way.

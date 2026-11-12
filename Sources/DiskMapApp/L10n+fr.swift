@@ -119,6 +119,9 @@ extension L10n {
         .tipTrashEffect:
             "Après confirmation, les éléments vont dans la Corbeille. Ils peuvent y être récupérés.",
         .tipClearTicks: "Décoche tout. Rien n’est déplacé.",
+        .tickForTrash: "Cocher pour la corbeille",
+        .untickForTrash: "Décocher",
+        .tipTickListed: "Coche ou décoche toutes les lignes listées ici. Affichez plus de lignes pour atteindre le reste.",
         .tipCompareTwo: "Ouvre les deux dossiers côte à côte, élément par élément.",
         .tipReview: "Montre exactement les éléments concernés par cette suggestion.",
         .tipExclusions: "Les dossiers que cette app ne doit jamais proposer de supprimer.",

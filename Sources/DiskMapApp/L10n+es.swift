@@ -116,6 +116,9 @@ extension L10n {
         .tipTrashEffect:
             "Al confirmar, los elementos van a la Papelera. Desde allí se pueden recuperar.",
         .tipClearTicks: "Desmarca todo. No se traslada nada.",
+        .tickForTrash: "Marcar para la Papelera",
+        .untickForTrash: "Desmarcar",
+        .tipTickListed: "Marca o desmarca todas las filas de esta lista. Muestra más filas para llegar al resto.",
         .tipCompareTwo: "Abre las dos carpetas una al lado de la otra, elemento por elemento.",
         .tipReview: "Muestra exactamente qué elementos abarca esta sugerencia.",
         .tipExclusions: "Las carpetas que esta app nunca debe proponer eliminar.",

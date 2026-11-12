@@ -806,6 +806,7 @@ final class L10n: ObservableObject {
         case tipBarPurgeable, tipBarFree, tipScan, tipScanEffect, tipAddFolder
         case tipVerify, tipReadsOnly, tipSelectExtras, tipTicksOnly, tipBulkTrash
         case tipTrashEffect, tipClearTicks, tipCompareTwo, tipReview, tipExclusions
+        case tickForTrash, untickForTrash, tipTickListed
         case tipClearFilters, tipIncludeFolders, tipShowIt, tipKeepThis, tipCompareChoose
         case tipDirection, tipDirectionText, tipNothingYet, tipDateFilter, tipDecisions
         case tipPreview, tipPreviewEffect, tipCompareVerify, tipApplyEffect, tipTrashOne
@@ -1031,6 +1032,10 @@ final class L10n: ObservableObject {
             "Onayladığınızda öğeler Çöp Kutusu'na gider. Oradan geri alınabilir."),
         .tipClearTicks: ("Unticks everything. Nothing is moved.",
             "Bütün işaretleri kaldırır. Hiçbir şey taşınmaz."),
+        .tickForTrash: ("Tick for the Trash", "Çöp Kutusu için işaretle"),
+        .untickForTrash: ("Untick", "İşareti kaldır"),
+        .tipTickListed: ("Ticks or unticks every row listed here. Show more rows to reach the rest.",
+            "Burada listelenen bütün satırları işaretler ya da işaretlerini kaldırır. Kalanlara ulaşmak için daha fazla satır gösterin."),
         .tipCompareTwo: ("Opens the two folders side by side, item by item.",
             "İki klasörü yan yana, madde madde açar."),
         .tipReview: ("Shows exactly which items this suggestion covers.",

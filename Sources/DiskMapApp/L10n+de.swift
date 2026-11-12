@@ -115,6 +115,9 @@ extension L10n {
         .tipTrashEffect:
             "Sobald Sie bestätigen, kommen die Objekte in den Papierkorb. Von dort lassen sie sich zurücklegen.",
         .tipClearTicks: "Entfernt alle Markierungen. Nichts wird bewegt.",
+        .tickForTrash: "Für den Papierkorb markieren",
+        .untickForTrash: "Markierung entfernen",
+        .tipTickListed: "Markiert alle hier aufgelisteten Zeilen oder hebt ihre Markierung auf. Weitere Zeilen einblenden, um den Rest zu erreichen.",
         .tipCompareTwo: "Öffnet die beiden Ordner nebeneinander, Objekt für Objekt.",
         .tipReview: "Zeigt genau, welche Objekte dieser Vorschlag umfasst.",
         .tipExclusions: "Die Ordner, deren Entfernen diese App nie vorschlagen darf.",

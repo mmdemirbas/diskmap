@@ -77,6 +77,7 @@ struct ContentsList: View {
         } else {
             RowView(row: row,
                     selected: model.selection == row.id,
+                    ticked: model.checked.contains(row.id),
                     onToggle: { model.toggleExpanded(row.id) })
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2) { if row.isDirectory { model.enter(row.id) } }
@@ -96,6 +97,14 @@ struct ContentsList: View {
         Button(loc[.revealInFinder]) { model.reveal(row.id) }
         Button(loc[.copyPath]) { model.copyPath(row.id) }
         Divider()
+        // No tick column here: this list is for looking around, and a box on
+        // every folder would make it a list for deleting. The menu adds a row
+        // to the same list the other tools tick into, and the row shows it.
+        if model.checked.contains(row.id) {
+            Button(loc[.untickForTrash]) { model.toggleChecked(row.id) }
+        } else if model.tickState(row.id).refusal == nil {
+            Button(loc[.tickForTrash]) { model.toggleChecked(row.id) }
+        }
         Button(loc[.moveToTrash]) { model.requestTrash(row.id) }
     }
 }
@@ -125,6 +134,8 @@ private struct TruncationRow: View {
 private struct RowView: View {
     let row: Row
     let selected: Bool
+    /// Ticked for the Trash, here or in any other list.
+    let ticked: Bool
     let onToggle: () -> Void
     @Environment(\.colorScheme) private var scheme
 
@@ -195,6 +206,11 @@ private struct RowView: View {
     }
 
     @ViewBuilder private var badges: some View {
+        if ticked {
+            Image(systemName: "checkmark.square.fill").font(.system(size: 9))
+                .foregroundStyle(Color.accentColor)
+                .tip(L10n.shared[.tickForTrash], L10n.shared[.tipTicksOnly])
+        }
         if row.flags.contains(.dataless) {
             Image(systemName: "icloud").font(.system(size: 9)).foregroundStyle(.tertiary)
                 .tip(L10n.shared[.icloudZero])

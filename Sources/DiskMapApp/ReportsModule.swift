@@ -43,7 +43,14 @@ final class ReportsModule: ObservableObject {
     /// Called once a report has landed. The tick list belongs to the report it
     /// was made against, and deciding what happens to it is the app's business
     /// rather than this object's.
-    var onLoaded: (() -> Void)?
+    /// It is handed the sets of copies the previous report listed, because a
+    /// tick that was vouched for by one of those is treated differently from
+    /// one that never was.
+    var onLoaded: ((_ previousGroups: [[Int32]]) -> Void)?
+
+    /// What trashing every extra copy would free, counted once. Not the sum
+    /// of the rows: matches nest, and the rows then share bytes.
+    @Published var reclaimable: Int64 = 0
 
     /// The walk in flight, so a tree that keeps moving cannot leave two of
     /// them running at once. They would both finish, both write, and the one
@@ -130,11 +137,13 @@ final class ReportsModule: ObservableObject {
         largeFiles = computed.largest
         duplicates = computed.duplicates
         folderMatches = computed.folders
+        reclaimable = computed.reclaimable
+        let before = matchGroups
         matchGroups = computed.folders.map { $0.copies.map(\.id) }
             + computed.duplicates.map { $0.copies.map(\.id) }
         summarizing = false
         progress = nil
-        onLoaded?()
+        onLoaded?(before)
     }
 
     /// Takes nodes that have just gone to the Trash out of the rows on screen,
@@ -185,6 +194,7 @@ final class ReportsModule: ObservableObject {
         largeFiles = []
         duplicates = []
         folderMatches = []
+        reclaimable = 0
         matchGroups = []
         openMatches = []
         summarizing = false
@@ -347,9 +357,11 @@ final class ReportsModule: ObservableObject {
                             readBytes: match.nodes.reduce(0) { $0 + store.totalPhysical[Int($1)] },
                             copies: match.nodes.map { PathRef(id: $0, path: store.path($0)) })
             }
-            let groups = Duplicates.find(store: store, root: root,
-                                         insideMatched: matches,
-                                         onProgress: onProgress).map { group in
+            let found = Duplicates.find(store: store, root: root,
+                                        insideMatched: matches,
+                                        onProgress: onProgress)
+            let reclaimable = Duplicates.reclaimable(store: store, folders: matches, files: found)
+            let groups = found.map { group in
                 DuplicateEntry(id: matchKey(group.nodes), name: group.name, bytes: group.bytes,
                                reclaimable: group.reclaimable,
                                readBytes: group.bytes * Int64(group.nodes.count),
@@ -357,7 +369,8 @@ final class ReportsModule: ObservableObject {
                                    .map { PathRef(id: $0, path: store.path($0)) }
                                    .sorted { $0.path < $1.path })
             }
-            return ReportData(summary: summary, largest: files, duplicates: groups, folders: folders)
+            return ReportData(summary: summary, largest: files, duplicates: groups,
+                              folders: folders, reclaimable: reclaimable)
         }
     }
 }
