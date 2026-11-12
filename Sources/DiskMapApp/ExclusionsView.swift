@@ -10,6 +10,16 @@ import SwiftUI
 struct ExclusionsView: View {
     @ObservedObject var model: AppModel
     @ObservedObject private var loc = L10n.shared
+    @State private var confirmingClear = false
+
+    /// From the window, the way the Trash review sizes itself: a long list
+    /// gets the room the window has rather than a fixed dozen rows. Measured
+    /// from the main window, which the sheet itself never is.
+    private static var size: CGSize {
+        let window = NSApp.mainWindow?.contentView?.bounds.size ?? CGSize(width: 1200, height: 800)
+        return CGSize(width: max(620, min(900, window.width - 160)),
+                      height: max(440, window.height - 80))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -36,14 +46,25 @@ struct ExclusionsView: View {
             Divider()
             HStack(spacing: 10) {
                 Button(loc[.addExclusion]) { model.chooseExclusion() }
+                Button(loc[.removeAllExclusions]) { confirmingClear = true }
+                    .disabled(model.excludedPaths.isEmpty)
                 Spacer()
                 Button(loc[.close]) { model.showExclusions = false }
                     .keyboardShortcut(.cancelAction)
             }
             .padding(.horizontal, 18).padding(.vertical, 14)
         }
-        .frame(width: 620, height: 440)
+        .frame(width: Self.size.width, height: Self.size.height)
         .background(Color(nsColor: .windowBackgroundColor))
+        // Asks first: the list was built one folder at a time, and emptying
+        // it makes every one of them a candidate for the Trash again.
+        .confirmationDialog(loc[.exclusionsClearTitle], isPresented: $confirmingClear,
+                            titleVisibility: .visible) {
+            Button(loc[.removeAllExclusions], role: .destructive) { model.excludedPaths = [] }
+            Button(loc[.cancel], role: .cancel) {}
+        } message: {
+            Text(loc.exclusionsClearBody(model.excludedPaths.count))
+        }
     }
 
     private func row(_ path: String) -> some View {
@@ -51,11 +72,19 @@ struct ExclusionsView: View {
             Image(systemName: "nosign").font(.system(size: 11)).foregroundStyle(.secondary)
                 .frame(width: 14)
             Text(path).font(.system(size: 11)).lineLimit(1).truncationMode(.head)
+                .tip(path)
             Spacer(minLength: 6)
             Button(loc[.removeExclusion]) { model.unexclude(path) }
                 .controlSize(.small).buttonStyle(.borderless)
         }
         .padding(.horizontal, 18).padding(.vertical, 6)
         .overlay(alignment: .bottom) { Divider() }
+        .contentShape(Rectangle())
+        .contextMenu {
+            Button(loc[.copyPath]) {
+                FileActions.copyToPasteboard(path)
+                model.toast = loc[.pathCopied]
+            }
+        }
     }
 }

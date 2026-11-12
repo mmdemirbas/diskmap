@@ -113,6 +113,7 @@ final class CompareModule: ObservableObject {
         syncOutcome = nil
         comparing = true
         comparePage = .diff
+        compareRowLimit = Self.compareRowPage
 
         let options = settings.options
         Task { [weak self] in
@@ -140,11 +141,22 @@ final class CompareModule: ObservableObject {
         }
     }
 
-    /// At most this many rows reach the screen. A folder pair can disagree
-    /// about a million names and no one reads a million rows, but the count of
-    /// what is not shown has to be on screen or the list reads as the whole
-    /// answer. The plan is always built from every entry, never from these.
-    static let compareRowLimit = 2000
+    /// This many rows reach the screen at first, and each "show more" adds as
+    /// many again. A folder pair can disagree about a million names and
+    /// drawing them all at once is not reading them, but the plan is always
+    /// built from every entry, never from these — so every row it acts on has
+    /// to be reachable, and the count of what is not listed yet has to be on
+    /// screen or the list reads as the whole answer.
+    static let compareRowPage = 2000
+
+    /// Kept across a filter change or a folder opened, so the rows someone
+    /// asked to see do not fold away under them; a new comparison starts over.
+    private(set) var compareRowLimit = compareRowPage
+
+    func showMoreRows() {
+        compareRowLimit += Self.compareRowPage
+        rebuildCompareRows()
+    }
 
     func rebuildCompareRows() {
         guard let tree = folderComparison?.tree else {
@@ -152,8 +164,8 @@ final class CompareModule: ObservableObject {
         }
         var rows: [Int32] = []
         appendCompareRows(tree, 0, into: &rows)
-        compareRowsOmitted = max(0, rows.count - Self.compareRowLimit)
-        compareRows = Array(rows.prefix(Self.compareRowLimit))
+        compareRowsOmitted = max(0, rows.count - compareRowLimit)
+        compareRows = Array(rows.prefix(compareRowLimit))
     }
 
     /// The visible frontier: the children of the root, and of everything open

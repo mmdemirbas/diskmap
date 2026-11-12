@@ -269,12 +269,21 @@ struct MapTool: View {
             if !stats.unreadableSamples.isEmpty {
                 Text(loc[.unreadableExamples])
                     .font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary)
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(stats.unreadableSamples.prefix(8), id: \.self) { path in
-                        Text(path).font(.system(size: 10, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1).truncationMode(.middle)
+                // Every sample the scan kept, not the first eight: these are
+                // the folders whose sizes are missing from every total.
+                // Selectable, so a path can be copied into Finder's Go to
+                // Folder or a Terminal.
+                GrowingScroller(cap: 220, renderMode: model.renderMode) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(stats.unreadableSamples, id: \.self) { path in
+                            Text(path).font(.system(size: 10, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1).truncationMode(.middle)
+                                .textSelection(.enabled)
+                                .tip(path)
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             if !model.hasFullDiskAccess {
@@ -283,7 +292,7 @@ struct MapTool: View {
             }
         }
         .padding(14)
-        .frame(width: 380, alignment: .leading)
+        .frame(width: 520, alignment: .leading)
     }
 
     private var statusBar: some View {

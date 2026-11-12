@@ -279,6 +279,9 @@ final class LocalizationTests: XCTestCase {
         check(.showMoreRows) { n in (loc.showMoreRows(n), self.en(.showMoreRows, "\(n)")) }
         check(.kindsChosen) { n in (loc.kindsChosen(n), self.en(.kindsChosen, count: n, "\(n)")) }
         check(.moreRows) { n in (loc.moreRows(n), self.en(.moreRows, "\(n)")) }
+        check(.compareRowsShown) { n in (loc.compareRowsShown(n, 9), self.en(.compareRowsShown, "\(n)", "9")) }
+        check(.compareIgnoreResetBody) { n in (loc.compareIgnoreResetBody(n), self.en(.compareIgnoreResetBody, count: n, "\(n)")) }
+        check(.exclusionsClearBody) { n in (loc.exclusionsClearBody(n), self.en(.exclusionsClearBody, count: n, "\(n)")) }
 
         XCTAssertEqual(covered.count, Set(covered).count, "a phrase checked twice")
         XCTAssertEqual(Set(L10n.P.allCases).subtracting(covered), [], "phrases with no check here")

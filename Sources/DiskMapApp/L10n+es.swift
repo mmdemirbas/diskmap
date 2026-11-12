@@ -542,6 +542,10 @@ extension L10n {
         .databaseLabel: "Base de datos",
         .cacheLabel: "Caché",
         .otherLabel: "Otros",
+        .compareIgnoreResetTitle: "¿Volver a los patrones por omisión?",
+        .compareIgnoreResetRerun: "Después se vuelve a comparar.",
+        .removeAllExclusions: "Quitar todo",
+        .exclusionsClearTitle: "¿Vaciar la lista de no tocar?",
     ]
 
     static let esPhrases: [P: String] = [
@@ -666,5 +670,10 @@ extension L10n {
         .showMoreRows: "{0} más",
         .kindsChosen: "{0} tipo | {0} tipos",
         .moreRows: "{0} elementos más, no listados",
+        .compareRowsShown: "{0} de {1} filas mostradas",
+        .compareIgnoreResetBody:
+            "Se descarta {0} patrón añadido y vuelve la lista por omisión. | Se descartan {0} patrones añadidos y vuelve la lista por omisión.",
+        .exclusionsClearBody:
+            "{0} carpeta sale de la lista y puede volver a proponerse para la Papelera. | {0} carpetas salen de la lista y pueden volver a proponerse para la Papelera.",
     ]
 }

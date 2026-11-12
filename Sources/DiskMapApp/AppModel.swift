@@ -616,6 +616,7 @@ final class AppModel: ObservableObject {
     var compareVerifyBytes: Int64 { compare.compareVerifyBytes }
     var compareRows: [Int32] { compare.compareRows }
     var compareRowsOmitted: Int { compare.compareRowsOmitted }
+    func showMoreCompareRows() { compare.showMoreRows() }
     var compareExpanded: Set<Int32> { compare.compareExpanded }
     var compareSkipped: Set<Int> { compare.compareSkipped }
 
@@ -1806,6 +1807,11 @@ final class AppModel: ObservableObject {
     func runFind() {
         guard let tree else { return }
         search.run(in: tree)
+    }
+
+    func showMoreFind() {
+        guard let tree else { return }
+        search.showMore(in: tree)
     }
 
     /// Show a found item where it lives: open its folder, put the selection on

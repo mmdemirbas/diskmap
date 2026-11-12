@@ -22,7 +22,11 @@ final class SearchModule: ObservableObject {
     @Published private(set) var searching = false
 
     private var task: Task<Void, Never>?
-    private let shown = 300
+
+    /// How many rows a search lists at first, and how many each "show more"
+    /// adds. A new search text starts over from one page.
+    static let pageSize = 300
+    private var limit = pageSize
 
     /// Two characters is the floor: one letter over a tree of nine million
     /// names is not a search, it is a listing.
@@ -31,20 +35,33 @@ final class SearchModule: ObservableObject {
     }
 
     func run(in tree: LiveTree) {
+        limit = Self.pageSize
+        start(in: tree, debounce: true)
+    }
+
+    /// The same search, listing another page. Not debounced: it is a click,
+    /// not a keystroke.
+    func showMore(in tree: LiveTree) {
+        guard results.count < total else { return }
+        limit += Self.pageSize
+        start(in: tree, debounce: false)
+    }
+
+    private func start(in tree: LiveTree, debounce: Bool) {
         let needle = text
         guard !needsMoreTyping else {
             clear()
             return
         }
         searching = true
-        let limit = shown
+        let limit = self.limit
         task?.cancel()
         task = Task { [weak self] in
             // A search over nine million names costs about two tenths of a
             // second, which is fine once and wasteful on every keystroke.
             // Waiting for the typing to settle is cheaper than cancelling
             // work that has already started.
-            try? await Task.sleep(nanoseconds: 180_000_000)
+            if debounce { try? await Task.sleep(nanoseconds: 180_000_000) }
             guard !Task.isCancelled else { return }
             let outcome = await Task.detached(priority: .userInitiated) {
                 tree.withStore { Find.search(store: $0, needle: needle, limit: limit) }
@@ -64,7 +81,7 @@ final class SearchModule: ObservableObject {
             return
         }
         let needle = text
-        let outcome = tree.withStore { Find.search(store: $0, needle: needle, limit: shown) }
+        let outcome = tree.withStore { Find.search(store: $0, needle: needle, limit: limit) }
         results = outcome.items
         total = outcome.total
         searching = false

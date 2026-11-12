@@ -492,6 +492,10 @@ extension L10n {
         .databaseLabel: "データベース",
         .cacheLabel: "キャッシュ",
         .otherLabel: "その他",
+        .compareIgnoreResetTitle: "デフォルトのパターンに戻しますか？",
+        .compareIgnoreResetRerun: "そのあと比較をやり直します。",
+        .removeAllExclusions: "すべて削除",
+        .exclusionsClearTitle: "「触れない」リストを空にしますか？",
     ]
 
     static let jaPhrases: [P: String] = [
@@ -597,5 +601,8 @@ extension L10n {
         .showMoreRows: "さらに{0}行",
         .kindsChosen: "{0}種類",
         .moreRows: "ほか{0}項目（リストには表示していません）",
+        .compareRowsShown: "{1}行中{0}行を表示",
+        .compareIgnoreResetBody: "追加した{0}個のパターンが削除され、デフォルトのリストに戻ります。",
+        .exclusionsClearBody: "{0}個のフォルダがリストから外れ、ふたたびゴミ箱に入れる候補になります。",
     ]
 }

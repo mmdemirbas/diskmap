@@ -54,6 +54,7 @@ extension L10n {
         case locationCount, scanLocations
         case rejectedNote, rejectedMissing, rejectedNotAFolder, rejectedDuplicate, rejectedInside
         case moreItems, filesShownAll, filesShownSome, showMoreRows, kindsChosen, moreRows
+        case compareRowsShown, compareIgnoreResetBody, exclusionsClearBody
     }
 
     static let phrasesEN: [P: String] = [
@@ -190,5 +191,10 @@ extension L10n {
         .showMoreRows: "{0} more",
         .kindsChosen: "{0} kind | {0} kinds",
         .moreRows: "{0} more items, not listed",
+        // Rows listed, of all the rows the comparison has to show.
+        .compareRowsShown: "{0} of {1} rows shown",
+        // {0} is how many ignore patterns are not among the defaults.
+        .compareIgnoreResetBody: "{0} pattern you added is dropped and the default list comes back. | {0} patterns you added are dropped and the default list comes back.",
+        .exclusionsClearBody: "{0} folder leaves the list and can be proposed for the Trash again. | {0} folders leave the list and can be proposed for the Trash again.",
     ]
 }

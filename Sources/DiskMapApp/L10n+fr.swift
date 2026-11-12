@@ -552,6 +552,10 @@ extension L10n {
         .databaseLabel: "Base de données",
         .cacheLabel: "Cache",
         .otherLabel: "Autre",
+        .compareIgnoreResetTitle: "Revenir aux motifs par défaut ?",
+        .compareIgnoreResetRerun: "La comparaison est ensuite relancée.",
+        .removeAllExclusions: "Tout retirer",
+        .exclusionsClearTitle: "Vider la liste « Ne jamais toucher » ?",
     ]
 
     static let frPhrases: [P: String] = [
@@ -675,5 +679,10 @@ extension L10n {
         .showMoreRows: "{0} de plus",
         .kindsChosen: "{0} type | {0} types",
         .moreRows: "{0} éléments de plus, non listés",
+        .compareRowsShown: "{0} lignes affichées sur {1}",
+        .compareIgnoreResetBody:
+            "{0} motif ajouté est supprimé et la liste par défaut revient. | {0} motifs ajoutés sont supprimés et la liste par défaut revient.",
+        .exclusionsClearBody:
+            "{0} dossier quitte la liste et peut de nouveau être proposé pour la Corbeille. | {0} dossiers quittent la liste et peuvent de nouveau être proposés pour la Corbeille.",
     ]
 }

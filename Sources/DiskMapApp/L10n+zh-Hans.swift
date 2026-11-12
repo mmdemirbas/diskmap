@@ -481,6 +481,10 @@ extension L10n {
         .databaseLabel: "数据库",
         .cacheLabel: "缓存",
         .otherLabel: "其他",
+        .compareIgnoreResetTitle: "恢复默认模式？",
+        .compareIgnoreResetRerun: "随后将重新比较。",
+        .removeAllExclusions: "全部移除",
+        .exclusionsClearTitle: "清空勿动列表？",
     ]
 
     static let zhHansPhrases: [P: String] = [
@@ -581,5 +585,8 @@ extension L10n {
         .showMoreRows: "再显示 {0} 行",
         .kindsChosen: "{0} 个种类",
         .moreRows: "另有 {0} 个项目未列出",
+        .compareRowsShown: "显示 {1} 行中的 {0} 行",
+        .compareIgnoreResetBody: "你添加的 {0} 个模式将被删除，并恢复默认列表。",
+        .exclusionsClearBody: "{0} 个文件夹将移出列表，之后可能再次被建议移到废纸篓。",
     ]
 }

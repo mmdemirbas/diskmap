@@ -14,6 +14,7 @@ struct CompareIgnoreView: View {
     @ObservedObject var model: AppModel
     @ObservedObject private var loc = L10n.shared
     @State private var draft = ""
+    @State private var confirmingReset = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -81,15 +82,31 @@ struct CompareIgnoreView: View {
         }
     }
 
+    /// The patterns a reset throws away rather than puts back.
+    private var addedPatterns: Int {
+        model.compareIgnore.filter { !CompareOptions.noise.contains($0) }.count
+    }
+
     private var footer: some View {
         HStack(spacing: 10) {
-            Button(loc[.compareIgnoreReset]) { model.resetIgnorePatterns() }
+            // Asks first: it discards a list someone built by hand, and with
+            // a comparison open it also works the whole answer out again.
+            Button(loc[.compareIgnoreReset]) { confirmingReset = true }
                 .controlSize(.small)
+                .disabled(model.compareIgnore == CompareOptions.noise)
             Spacer(minLength: 8)
             Button(loc[.done]) { model.showCompareIgnore = false }
                 .controlSize(.small).keyboardShortcut(.defaultAction)
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
         .frame(height: 52)
+        .confirmationDialog(loc[.compareIgnoreResetTitle], isPresented: $confirmingReset,
+                            titleVisibility: .visible) {
+            Button(loc[.compareIgnoreReset], role: .destructive) { model.resetIgnorePatterns() }
+            Button(loc[.cancel], role: .cancel) {}
+        } message: {
+            Text(loc.compareIgnoreResetBody(addedPatterns)
+                 + (model.folderComparison != nil ? " " + loc[.compareIgnoreResetRerun] : ""))
+        }
     }
 }

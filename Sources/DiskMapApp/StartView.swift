@@ -60,19 +60,23 @@ struct StartView: View {
                     .tip(loc[.tipAddFolder])
             })
             Divider()
-            // One shape, always. Ticking a disk can absorb a folder that was
-            // inside it, and that must not resize the panel under the pointer.
-            targetScroller {
-                if folderTargets.isEmpty {
-                    emptyFolders
-                } else {
-                    ForEach(folderTargets, id: \.self) { path in
-                        folderRow(path)
-                        Divider()
+            // As tall as the folders added, from the old fixed 108 points up to
+            // a cap, and scrolled only past that. Ticking a disk marks a folder
+            // inside it as covered without removing its row, so it does not
+            // resize the panel under the pointer; only adding or forgetting a
+            // folder does, and the rows above the one forgotten stay put.
+            GrowingScroller(minHeight: 108, cap: 252, renderMode: model.renderMode) {
+                VStack(spacing: 0) {
+                    if folderTargets.isEmpty {
+                        emptyFolders
+                    } else {
+                        ForEach(folderTargets, id: \.self) { path in
+                            folderRow(path)
+                            Divider()
+                        }
                     }
                 }
             }
-            .frame(height: 108)
         }
         .background(
             RoundedRectangle(cornerRadius: 10)
@@ -232,27 +236,23 @@ struct StartView: View {
         .padding(.horizontal, 12).padding(.vertical, 9)
     }
 
-    /// Offscreen rendering has no viewport, so a ScrollView shows nothing.
-    @ViewBuilder private func targetScroller<C: View>(@ViewBuilder _ content: () -> C) -> some View {
-        viewportScroller(renderMode: model.renderMode) {
-            VStack(spacing: 0, content: content)
-        }
-    }
-
+    /// Keeps its old 34 points when there is nothing to say, so the screen
+    /// does not jump when a note arrives, and grows with the notes up to a cap:
+    /// each one is a folder that will not be measured and why, and a reason
+    /// cut off below the fold is a folder silently missing from the total.
     private var skipped: some View {
-        viewportScroller(renderMode: model.renderMode) {
+        GrowingScroller(minHeight: 34, cap: 120, renderMode: model.renderMode) {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(model.rejectedRoots.enumerated()), id: \.offset) { _, item in
                     Label(loc.rejectedNote(item.path, loc.rejectionReason(item.reason)),
                           systemImage: "info.circle")
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                        .tip(item.path)
                 }
-                Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(height: 34)
     }
 
     // MARK: - Actions
@@ -278,5 +278,51 @@ struct StartView: View {
             Button(loc[.openPrivacy]) { FileActions.openFullDiskAccessSettings() }
                 .controlSize(.small)
         }
+    }
+}
+
+/// A list as tall as what it holds, between `minHeight` and `cap`, that
+/// scrolls only once it would pass the cap.
+///
+/// For the lists read at the moment of deciding — warnings before Apply, the
+/// reasons a folder was skipped — where a fixed-height scroller showed the
+/// first few lines and hid the rest without saying so. A plain ScrollView
+/// cannot do this: it takes whatever height it is offered, whatever it holds.
+struct GrowingScroller<Content: View>: View {
+    var minHeight: CGFloat = 0
+    let cap: CGFloat
+    let renderMode: Bool
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        HeightCap(minHeight: minHeight, cap: cap) {
+            // The content as it is when it fits; the scroller only when not.
+            ViewThatFits(in: .vertical) {
+                content()
+                // Offscreen there is no viewport, so this one clips instead.
+                viewportScroller(renderMode: renderMode) { content() }
+            }
+        }
+    }
+}
+
+/// Offers its one child no more than `cap` and takes the child's height,
+/// held to at least `minHeight`. Without it the child would be offered the
+/// whole column and a short list would still claim the cap.
+private struct HeightCap: Layout {
+    let minHeight: CGFloat
+    let cap: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return CGSize(width: 0, height: minHeight) }
+        let size = child.sizeThatFits(ProposedViewSize(width: proposal.width, height: cap))
+        return CGSize(width: proposal.width ?? size.width,
+                      height: min(cap, max(minHeight, size.height)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize,
+                       subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading,
+                              proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
     }
 }

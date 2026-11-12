@@ -316,6 +316,7 @@ struct CompareView: View {
             Image(systemName: symbol).font(.system(size: 11)).foregroundStyle(tint)
             Text(finding).font(.system(size: 11)).foregroundStyle(.secondary)
                 .lineLimit(1).truncationMode(.tail)
+                .tip(finding)
             Spacer(minLength: 6)
             Button(loc.compareTrashThisCopy(side)) { model.previewRemoveRedundant(side) }
             .controlSize(.small)
@@ -373,6 +374,7 @@ struct CompareView: View {
                 Text(loc[model.syncDirection.whyKey])
                     .font(.system(size: 10)).foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.tail)
+                    .tip(loc[model.syncDirection.whyKey])
                 Spacer(minLength: 8)
                 verifyControl
                 Button(loc[.comparePreview]) { model.previewSync() }
@@ -453,12 +455,18 @@ struct CompareView: View {
 
     @ViewBuilder private var planPage: some View {
         if let plan = model.syncPlan {
-            VStack(spacing: 0) {
-                planHeader(plan)
-                Divider()
-                stepList(plan)
-                Divider()
-                planFooter(plan)
+            GeometryReader { page in
+                VStack(spacing: 0) {
+                    // Sized before the step list, which takes what is left:
+                    // the warnings are what Apply is decided on, the steps
+                    // are what they are about.
+                    planHeader(plan, warningsCap: max(54, page.size.height * 0.45))
+                        .layoutPriority(1)
+                    Divider()
+                    stepList(plan)
+                    Divider()
+                    planFooter(plan)
+                }
             }
         } else {
             Text(loc[.compareNothingWritten]).foregroundStyle(.secondary)
@@ -466,7 +474,7 @@ struct CompareView: View {
         }
     }
 
-    private func planHeader(_ plan: SyncPlan) -> some View {
+    private func planHeader(_ plan: SyncPlan, warningsCap: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
                 Text(loc[.compareWhatWillHappen]).font(.system(size: 13, weight: .semibold))
@@ -478,90 +486,106 @@ struct CompareView: View {
                     .font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
             }
             .frame(height: 18)
-            // Fixed height, scrolled rather than grown: the number of warnings
-            // depends on the plan and the list under them must not move.
-            viewportScroller(renderMode: model.renderMode) {
-                VStack(alignment: .leading, spacing: 4) {
-                    // First, because it answers "where is this happening" and
-                    // every line under it is about that folder.
-                    if plan.direction != .merge {
-                        caution(.secondary, "folder",
-                                "\(loc[.compareTargetFolder]) \(targetLabel(plan))")
-                    }
-                    if !plan.fits {
-                        caution(Palette.warning(scheme), "externaldrive.badge.exclamationmark",
-                                loc[.compareNotEnoughRoom])
-                    }
-                    ForEach(Array(plan.providers).sorted(), id: \.self) { provider in
-                        caution(Palette.warning(scheme), "icloud.and.arrow.up",
-                                "\(provider): \(loc[.alsoDeletedFromService])")
-                    }
-                    if plan.datalessCopies > 0 {
-                        caution(.secondary, "icloud.and.arrow.down", loc[.compareDownloadsFromCloud])
-                    }
-                    if !plan.unresolved.isEmpty {
-                        caution(.secondary, "questionmark.circle",
-                                "\(loc.compareUnresolvedCount(plan.unresolved.count)) — \(loc[.compareUnresolved])")
-                    }
-                    // The line this whole direction stands or falls on: what is
-                    // being removed is being removed because something else is
-                    // believed to hold the same bytes.
-                    if plan.direction.freesSpace {
-                        if plan.contentWasChecked {
-                            caution(.green, "checkmark.seal.fill", loc[.compareContentChecked])
-                        } else {
-                            // The warning carries the way out of it. Telling
-                            // somebody to check the contents and leaving them
-                            // to find the button is how a warning gets ignored.
-                            HStack(spacing: 6) {
-                                Image(systemName: "exclamationmark.triangle.fill")
-                                    .font(.system(size: 9))
-                                    .foregroundStyle(Palette.warning(scheme)).frame(width: 12)
-                                Text(loc[.compareContentNotChecked])
-                                    .font(.system(size: 10)).foregroundStyle(.secondary)
-                                    .lineLimit(1).truncationMode(.tail)
-                                Button(loc[.compareCheckFirst]) {
-                                    model.backToComparison()
-                                    model.verifyComparison()
-                                }
-                                .controlSize(.small).buttonStyle(.borderless)
-                                Spacer(minLength: 0)
-                            }
-                        }
-                    }
-                    // A pattern hides a name from the comparison; it does not
-                    // hide it from the Trash. Nothing matched those names, so
-                    // no other copy of them is being kept.
-                    if plan.removesIgnoredItems > 0 {
-                        caution(Palette.warning(scheme), "eye.slash",
-                                loc.compareRemovesIgnored(plan.removesIgnoredItems))
-                    }
-                    if !plan.keptBecauseContentDiffers.isEmpty {
-                        caution(.green, "shield.lefthalf.filled",
-                                loc.compareKeptDiffering(plan.keptBecauseContentDiffers.count))
-                    }
-                    if let volume = model.folderComparison?.volumesInside.first {
-                        caution(Palette.warning(scheme), "externaldrive",
-                                "\(loc[.refuseVolumeInside]) \((volume as NSString).lastPathComponent)")
-                    }
-                    if let left = model.compareVerification?.notDownloaded, !left.isEmpty {
-                        caution(.secondary, "icloud", loc.compareLeftInCloud(left.count))
-                    }
-                    if !plan.keptBecauseUnreadable.isEmpty {
-                        caution(Palette.warning(scheme), "lock.slash",
-                                loc.compareKeptUnreadable(plan.keptBecauseUnreadable.count))
-                    }
-                    if plan.skipped > 0 {
-                        caution(.secondary, "minus.square", loc.compareSkipped(plan.skipped))
-                    }
-                    caution(.secondary, "arrow.uturn.backward", loc[.trashIsRecoverable])
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+            // As tall as the warnings, up to a share of the page, and scrolled
+            // only past that: every one of them is part of what Apply is
+            // decided on, and a fixed three-line box hid the rest below the
+            // fold at the moment of deciding.
+            GrowingScroller(cap: warningsCap, renderMode: model.renderMode) {
+                warnings(plan)
             }
-            .frame(height: 54)
         }
         .padding(.horizontal, 16).padding(.vertical, 11)
-        .frame(height: 106)
+    }
+
+    /// Ordered by what they cost: first what stops the run or loses something,
+    /// then what it leaves undone, then what it got right, and last the line
+    /// that says it can be undone — reassurance read before the losses would
+    /// colour how they are read.
+    private func warnings(_ plan: SyncPlan) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            // First, because it answers "where is this happening" and every
+            // line under it is about that folder.
+            if plan.direction != .merge {
+                caution(.secondary, "folder",
+                        "\(loc[.compareTargetFolder]) \(targetLabel(plan))")
+            }
+            // What stops it.
+            if !plan.fits {
+                caution(Palette.warning(scheme), "externaldrive.badge.exclamationmark",
+                        loc[.compareNotEnoughRoom])
+            }
+            if let volume = model.folderComparison?.volumesInside.first {
+                caution(Palette.warning(scheme), "externaldrive",
+                        "\(loc[.refuseVolumeInside]) \((volume as NSString).lastPathComponent)")
+            }
+            // What is lost beyond this Mac.
+            ForEach(Array(plan.providers).sorted(), id: \.self) { provider in
+                caution(Palette.warning(scheme), "icloud.and.arrow.up",
+                        "\(provider): \(loc[.alsoDeletedFromService])")
+            }
+            // A pattern hides a name from the comparison; it does not hide it
+            // from the Trash. Nothing matched those names, so no other copy of
+            // them is being kept.
+            if plan.removesIgnoredItems > 0 {
+                caution(Palette.warning(scheme), "eye.slash",
+                        loc.compareRemovesIgnored(plan.removesIgnoredItems))
+            }
+            // The line this whole direction stands or falls on: what is being
+            // removed is being removed because something else is believed to
+            // hold the same bytes.
+            if plan.direction.freesSpace, !plan.contentWasChecked {
+                contentNotChecked
+            }
+            // What it leaves undone.
+            if !plan.keptBecauseUnreadable.isEmpty {
+                caution(Palette.warning(scheme), "lock.slash",
+                        loc.compareKeptUnreadable(plan.keptBecauseUnreadable.count))
+            }
+            if !plan.unresolved.isEmpty {
+                caution(.secondary, "questionmark.circle",
+                        "\(loc.compareUnresolvedCount(plan.unresolved.count)) — \(loc[.compareUnresolved])")
+            }
+            if plan.datalessCopies > 0 {
+                caution(.secondary, "icloud.and.arrow.down", loc[.compareDownloadsFromCloud])
+            }
+            if let left = model.compareVerification?.notDownloaded, !left.isEmpty {
+                caution(.secondary, "icloud", loc.compareLeftInCloud(left.count))
+            }
+            if plan.skipped > 0 {
+                caution(.secondary, "minus.square", loc.compareSkipped(plan.skipped))
+            }
+            // What it got right.
+            if plan.direction.freesSpace, plan.contentWasChecked {
+                caution(.green, "checkmark.seal.fill", loc[.compareContentChecked])
+            }
+            if !plan.keptBecauseContentDiffers.isEmpty {
+                caution(.green, "shield.lefthalf.filled",
+                        loc.compareKeptDiffering(plan.keptBecauseContentDiffers.count))
+            }
+            caution(.secondary, "arrow.uturn.backward", loc[.trashIsRecoverable])
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The warning carries the way out of it. Telling somebody to check the
+    /// contents and leaving them to find the button is how a warning gets
+    /// ignored.
+    private var contentNotChecked: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 9))
+                .foregroundStyle(Palette.warning(scheme)).frame(width: 12)
+            Text(loc[.compareContentNotChecked])
+                .font(.system(size: 10)).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .tip(loc[.compareContentNotChecked])
+            Button(loc[.compareCheckFirst]) {
+                model.backToComparison()
+                model.verifyComparison()
+            }
+            .controlSize(.small).buttonStyle(.borderless)
+            Spacer(minLength: 0)
+        }
     }
 
     private func tally(_ action: SyncAction, _ n: Int) -> some View {
@@ -573,12 +597,15 @@ struct CompareView: View {
         .opacity(n == 0 ? 0.35 : 1)
     }
 
+    /// Wraps rather than truncates: the box grows to hold it, and a warning
+    /// cut off mid-sentence is a warning that was not given.
     private func caution(_ tint: Color, _ symbol: String, _ text: String) -> some View {
-        HStack(spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: symbol).font(.system(size: 9)).foregroundStyle(tint)
                 .frame(width: 12)
             Text(text).font(.system(size: 10)).foregroundStyle(.secondary)
-                .lineLimit(1).truncationMode(.tail)
+                .fixedSize(horizontal: false, vertical: true)
+                .tip(text)
             Spacer(minLength: 0)
         }
     }
@@ -603,10 +630,12 @@ struct CompareView: View {
             Text(shortBytes(step.bytes))
                 .font(.system(size: 11, design: .monospaced))
                 .frame(width: 78, alignment: .trailing)
-            Text(step.relativePath.isEmpty
-                 ? String(decoding: step.target.lastComponent, as: UTF8.self)
-                                           : step.relativePath)
+            let path = step.relativePath.isEmpty
+                ? String(decoding: step.target.lastComponent, as: UTF8.self)
+                : step.relativePath
+            Text(path)
                 .font(.system(size: 11)).lineLimit(1).truncationMode(.middle)
+                .tip(path)
             Spacer(minLength: 6)
             Text(step.syncProvider ?? "").font(.system(size: 9)).foregroundStyle(.tertiary)
                 .lineLimit(1).frame(width: 92, alignment: .trailing)
@@ -690,6 +719,8 @@ struct CompareView: View {
                                                   : loc.syncFailedSteps(outcome.failures.count)))
                     .font(.system(size: 10)).foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.middle)
+                    .textSelection(.enabled)
+                    .tip(outcome.refused ?? "")
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 Text(loc[.compareWorking]).font(.system(size: 11)).foregroundStyle(.secondary)
@@ -710,9 +741,14 @@ struct CompareView: View {
                                 .foregroundStyle(Palette.warning(scheme)).frame(width: 14)
                             Text(failure.relativePath).font(.system(size: 11))
                                 .lineLimit(1).truncationMode(.middle)
+                                .tip(failure.relativePath)
                             Spacer(minLength: 8)
+                            // Selectable: the reason a step failed is the
+                            // thing someone pastes into a search or a report.
                             Text(failure.message).font(.system(size: 10))
                                 .foregroundStyle(.secondary).lineLimit(1)
+                                .textSelection(.enabled)
+                                .tip(failure.message)
                         }
                         .padding(.horizontal, 16).frame(height: Self.stepRowHeight)
                         Divider()
@@ -906,21 +942,44 @@ struct DiffRowList: View {
             Text(emptyMessage).font(.callout).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let tree = model.folderComparison?.tree {
-            viewportScroller(renderMode: model.renderMode) {
-                LazyVStack(spacing: 0) {
-                    ForEach(model.compareRows.prefix(visibleRows), id: \.self) { id in
-                        row(tree, id)
-                        Divider()
+            VStack(spacing: 0) {
+                viewportScroller(renderMode: model.renderMode) {
+                    LazyVStack(spacing: 0) {
+                        ForEach(model.compareRows.prefix(visibleRows), id: \.self) { id in
+                            row(tree, id)
+                            Divider()
+                        }
                     }
-                    if model.compareRowsOmitted > 0 {
-                        Text(loc.moreRows(model.compareRowsOmitted))
-                            .font(.system(size: 10)).foregroundStyle(.tertiary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 16).padding(.vertical, 8)
-                    }
+                }
+                if totalRows > CompareModule.compareRowPage {
+                    Divider()
+                    moreFooter
                 }
             }
         }
+    }
+
+    private var totalRows: Int { model.compareRows.count + model.compareRowsOmitted }
+
+    /// Pinned under the list rather than at the end of it, and only on a list
+    /// long enough to have been cut. Rows past the cut are still in the plan,
+    /// so they have to be reachable to be read or unticked — a line saying
+    /// how many there are is not a way to them.
+    private var moreFooter: some View {
+        HStack(spacing: 10) {
+            Text(loc.compareRowsShown(model.compareRows.count, totalRows))
+                .font(.system(size: 10)).foregroundStyle(.secondary)
+            Spacer()
+            // Reserved, not conditional: it disappears once everything is
+            // listed, and a button that vanishes shifts what is beside it.
+            Button(loc.showMoreRows(min(CompareModule.compareRowPage, model.compareRowsOmitted))) {
+                model.showMoreCompareRows()
+            }
+            .controlSize(.small)
+            .disabled(model.compareRowsOmitted == 0)
+            .opacity(model.compareRowsOmitted == 0 ? 0 : 1)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 6)
     }
 
     /// Three different empty screens, and saying which one this is saves the

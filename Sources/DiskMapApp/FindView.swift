@@ -90,6 +90,7 @@ struct FindView: View {
                     .lineLimit(1).truncationMode(.middle)
                 Text(item.path).font(.system(size: 10)).foregroundStyle(.tertiary)
                     .lineLimit(1).truncationMode(.head)
+                    .tip(item.path)
             }
             Spacer(minLength: 8)
             Button(loc[.showIt]) { model.focus(item) }
@@ -99,6 +100,17 @@ struct FindView: View {
         .padding(.horizontal, 16).padding(.vertical, 6)
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { model.focus(item) }
+        .contextMenu { menu(item) }
+    }
+
+    /// The same actions, through the same model calls, as a row of the Files
+    /// table — so the same confirmation stands in front of the Trash.
+    @ViewBuilder private func menu(_ item: FoundItem) -> some View {
+        Button(loc[.showIt]) { model.focus(item) }
+        Button(loc[.revealInFinder]) { model.reveal(item.node) }
+        Button(loc[.copyPath]) { model.copyPath(item.node) }
+        Divider()
+        Button(loc[.moveToTrash]) { model.requestTrash(item.node) }
     }
 
     private func name(_ item: FoundItem) -> String {
@@ -113,6 +125,13 @@ struct FindView: View {
                  : loc.matchCount(model.findTotal))
                 .font(.system(size: 11)).foregroundStyle(.secondary)
             Spacer()
+            // Reserved, not conditional: it disappears once every match is
+            // listed, and a button that vanishes shifts what is beside it.
+            let hidden = model.findTotal - model.findResults.count
+            Button(loc.showMoreRows(min(SearchModule.pageSize, max(hidden, 0)))) { model.showMoreFind() }
+                .controlSize(.small)
+                .disabled(hidden <= 0 || model.findSearching)
+                .opacity(hidden <= 0 ? 0 : 1)
             Button(loc[.close]) { model.close(.search) }
                 .keyboardShortcut(.cancelAction)
         }

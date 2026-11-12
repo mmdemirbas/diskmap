@@ -750,6 +750,30 @@ final class L10n: ObservableObject {
         return active == .tr ? "\(fmt(n)) öğe daha (listede gösterilmiyor)" : "\(fmt(n)) more items, not listed"
     }
 
+    func compareRowsShown(_ shown: Int, _ total: Int) -> String {
+        if let s = phrase(.compareRowsShown, fmt(shown), fmt(total)) { return s }
+        return active == .tr ? "\(fmt(total)) satırın \(fmt(shown)) tanesi gösteriliyor"
+                             : "\(fmt(shown)) of \(fmt(total)) rows shown"
+    }
+
+    /// `n` is how many patterns are not among the defaults: the ones the reset
+    /// throws away rather than puts back.
+    func compareIgnoreResetBody(_ n: Int) -> String {
+        if let s = phrase(.compareIgnoreResetBody, count: n, fmt(n)) { return s }
+        return active == .tr
+            ? "Sonradan eklenen \(fmt(n)) kalıp silinir ve varsayılan liste geri gelir."
+            : (n == 1 ? "1 pattern you added is dropped and the default list comes back."
+                      : "\(fmt(n)) patterns you added are dropped and the default list comes back.")
+    }
+
+    func exclusionsClearBody(_ n: Int) -> String {
+        if let s = phrase(.exclusionsClearBody, count: n, fmt(n)) { return s }
+        return active == .tr
+            ? "\(fmt(n)) klasör listeden çıkar; artık bunlar da silinmek üzere önerilebilir."
+            : (n == 1 ? "1 folder leaves the list and can be proposed for the Trash again."
+                      : "\(fmt(n)) folders leave the list and can be proposed for the Trash again.")
+    }
+
     /// Reads `locale` on every call rather than caching one formatter, so a
     /// language switch changes the grouping mark at once, for any language.
     private func fmt(_ n: Int) -> String {
@@ -867,6 +891,7 @@ final class L10n: ObservableObject {
         case refuseUnreadable, compareUnreadableWarning
         case folderLabel, videoLabel, imageLabel, audioLabel, archiveLabel, documentLabel
         case codeLabel, appLabel, diskImageLabel, vmLabel, modelLabel, databaseLabel, cacheLabel, otherLabel
+        case compareIgnoreResetTitle, compareIgnoreResetRerun, removeAllExclusions, exclusionsClearTitle
     }
 
     static let table: [K: (String, String)] = [
@@ -1500,6 +1525,10 @@ final class L10n: ObservableObject {
         .databaseLabel: ("Database", "Veritabanı"),
         .cacheLabel: ("Cache", "Önbellek"),
         .otherLabel: ("Other", "Diğer"),
+        .compareIgnoreResetTitle: ("Go back to the default patterns?", "Varsayılan kalıplara dönülsün mü?"),
+        .compareIgnoreResetRerun: ("The comparison then runs again.", "Ardından karşılaştırma yeniden yapılır."),
+        .removeAllExclusions: ("Remove All", "Tümünü kaldır"),
+        .exclusionsClearTitle: ("Empty the never-touch list?", "Dokunulmayacaklar listesi boşaltılsın mı?"),
     ]
 }
 

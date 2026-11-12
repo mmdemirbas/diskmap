@@ -180,6 +180,15 @@ struct ReconciliationSheet: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
 
+    /// 680 by 700 when the window has room, never taller than the window: a
+    /// fixed 700 against a window that can be 640 tall cut off Done. The
+    /// figures scroll; the button stays. Measured from the main window, which
+    /// the sheet itself never is.
+    private static var size: CGSize {
+        let window = NSApp.mainWindow?.contentView?.bounds.size ?? CGSize(width: 1200, height: 800)
+        return CGSize(width: min(680, window.width - 60), height: min(700, window.height - 50))
+    }
+
     /// Purgeable is a slice of what is in use, never a fourth region of the
     /// disk, so both bars below sum to exactly the capacity.
     private var purgeable: Int64 { max(0, min(volume.purgeable, volume.used)) }
@@ -210,7 +219,7 @@ struct ReconciliationSheet: View {
             }
         }
         .padding(24)
-        .frame(width: 680, height: 700)
+        .frame(width: Self.size.width, height: Self.size.height)
         // Its own, like every other sheet here. Leaning on the presenter for a
         // background means dark-mode text on whatever happens to be behind it,
         // which is white, which is nothing at all.

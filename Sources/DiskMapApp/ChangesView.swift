@@ -142,6 +142,7 @@ struct ChangesView: View {
                     .font(.system(size: 12)).lineLimit(1).truncationMode(.middle)
                 Text(change.path).font(.system(size: 9)).foregroundStyle(.tertiary)
                     .lineLimit(1).truncationMode(.head)
+                    .tip(change.path)
             }
             Spacer(minLength: 6)
             Text("\(shortBytes(change.before)) → \(shortBytes(change.after))")

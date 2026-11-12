@@ -547,6 +547,10 @@ extension L10n {
         .databaseLabel: "Datenbank",
         .cacheLabel: "Cache",
         .otherLabel: "Andere",
+        .compareIgnoreResetTitle: "Zu den Standardmustern zurückkehren?",
+        .compareIgnoreResetRerun: "Danach läuft der Vergleich erneut.",
+        .removeAllExclusions: "Alle entfernen",
+        .exclusionsClearTitle: "Tabuliste leeren?",
     ]
 
     static let dePhrases: [P: String] = [
@@ -672,5 +676,10 @@ extension L10n {
         .showMoreRows: "{0} weitere",
         .kindsChosen: "{0} Art | {0} Arten",
         .moreRows: "{0} weitere Objekte, nicht aufgeführt",
+        .compareRowsShown: "{0} von {1} Zeilen angezeigt",
+        .compareIgnoreResetBody:
+            "{0} hinzugefügtes Muster wird verworfen, und die Standardliste kehrt zurück. | {0} hinzugefügte Muster werden verworfen, und die Standardliste kehrt zurück.",
+        .exclusionsClearBody:
+            "{0} Ordner verlässt die Liste und kann wieder für den Papierkorb vorgeschlagen werden. | {0} Ordner verlassen die Liste und können wieder für den Papierkorb vorgeschlagen werden.",
     ]
 }
