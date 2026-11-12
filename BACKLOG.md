@@ -33,19 +33,33 @@ nine days of work sat in `build/` unseen.
 | 14 | Byte units in the reader's language | done | `L10n.byteUnits`; French prints "Go", Turkish "bayt" |
 | 15 | Review before the Trash: too small, and 250 copies one click at a time | done | sized from the window; filter, tick or untick all shown, keep newest or oldest of each set, keep or trash by folder, counts of what goes and what stays (`TrashConfirmView.swift`, `AppModel.setChecked`) |
 | 16 | Copies: Verify ends up below a long list of files | done | the action row sits above the paths, `DuplicatesView.swift` |
+| 17 | The same class of problem, everywhere else | done, 2026-11-12 | audit of every view, then: ticks in the files table and Largest feeding one list shown under the window (`TrashBasket.swift`); Compare's warnings, hidden rows and reset; Search paging and row menu; sheets sized from the window; tips on cut text. Commits `619504f`, `3ba8df3` |
 
 Left open by this round:
 
 - None of this has been seen in the installed app, only in offscreen renders
   and tests.
-- **The copies report counts APFS clones as copies, and nested groups twice.**
-  Seen on a whole-disk scan (2026-11-11): 842 GB "reclaimable", 585 GB of it
-  69 clones of Chrome under `/private/var/folders/…/code_sign_clone`, which
-  share their blocks with the app. Trashing a clone frees close to nothing,
-  so the figure promises space that is not there. Needs: a clone check before
-  a set is counted, and a folder set not counted again inside its parent.
-- **All files has no multi-select.** Picking many rows there still means one
-  at a time; held back by the "one delete queue across views" decision below.
+- **The copies report counts APFS clones as copies.** Measured on this Mac
+  (2026-11-12, `getattrlist` with `ATTR_CMNEXT_CLONEID` and
+  `ATTR_CMNEXT_PRIVATESIZE`): 69 clones of Chrome under
+  `/private/var/folders/…/code_sign_clone` are 51,873 files that add up to
+  113.5 GB by name, 4.6 GB with each clone family counted once, and 0.03 GB of
+  private blocks. The report offers them as 585 GB of copies. Nested matches
+  are no longer counted twice in the total (`Duplicates.reclaimable`), but a
+  clone's size still is.
+  The scan has the same blind spot: its total was 230 GB above what the
+  volume reports as used.
+  Two ways to close it. At scan time, as hard links are handled: read the
+  clone id in the bulk read, count a family's bytes once, flag the rest —
+  right everywhere at once, but it is the walker's hot path and needs
+  `dmbench` before and after. At report time: ask for the private size of the
+  files under each match and offer only that — bounded, slower on big
+  matches, and it under-promises when a whole family goes. Reopen when the
+  scan-time cost has been measured.
+- **Not looked at in this round:** Largest and Types still swap to a spinner
+  when the folder or the size basis changes (the rows are for another
+  question, so this was left); Copies has no expand-all; the tree table's
+  "N more" rows cannot be opened.
 
 ## From the App Store comparison, 2026-09-28
 
@@ -59,10 +73,6 @@ place of a hiding filter (`98ba94f`) and Reduce Motion (`97995ce`).
 
 Open, and each needs a decision before it is built:
 
-- **One delete queue across views** (5). The ticks are one set per session
-  already, but the copy report clears it on every reload and guards "the
-  last copy" around that; a queue any view adds to changes those rules on
-  the deletion path.
 - **VoiceOver on the map pictures** (rest of 6). The canvases expose no
   accessibility elements; the list beside them is readable. Needs a way to
   verify with VoiceOver before it is claimed.
