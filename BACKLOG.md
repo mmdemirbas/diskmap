@@ -39,23 +39,20 @@ Left open by this round:
 
 - None of this has been seen in the installed app, only in offscreen renders
   and tests.
-- **The copies report counts APFS clones as copies.** Measured on this Mac
-  (2026-11-12, `getattrlist` with `ATTR_CMNEXT_CLONEID` and
-  `ATTR_CMNEXT_PRIVATESIZE`): 69 clones of Chrome under
-  `/private/var/folders/…/code_sign_clone` are 51,873 files that add up to
-  113.5 GB by name, 4.6 GB with each clone family counted once, and 0.03 GB of
-  private blocks. The report offers them as 585 GB of copies. Nested matches
-  are no longer counted twice in the total (`Duplicates.reclaimable`), but a
-  clone's size still is.
-  The scan has the same blind spot: its total was 230 GB above what the
-  volume reports as used.
-  Two ways to close it. At scan time, as hard links are handled: read the
-  clone id in the bulk read, count a family's bytes once, flag the rest —
-  right everywhere at once, but it is the walker's hot path and needs
-  `dmbench` before and after. At report time: ask for the private size of the
-  files under each match and offer only that — bounded, slower on big
-  matches, and it under-promises when a whole family goes. Reopen when the
-  scan-time cost has been measured.
+- **Clones written to since are still counted whole.** Whole APFS clones
+  are now counted for their share and kept out of the copies report (`.cloned`,
+  `RawEntry.sharedAccounting`; whole disk 7.27 TB against 7.35 TB used, was
+  7.59 TB). A clone that has been modified reports one sharer and a new clone
+  id while still sharing most of its blocks, and nothing cheap says with whom.
+  It is flagged and not offered as a copy; its size stays too high. Closing it
+  means reading extent maps for the flagged files. Reopen if a scan total is
+  seen above the volume's used figure again.
+- **The scan's cost on clone-heavy trees was measured under load.** Kernel
+  time +30 to +55% on `~/dev` (a third of its files are clones), +12% on
+  `~/Library`. Re-measure on a quiet machine with `dmbench scan` against the
+  commit before `fix(scan): a clone is counted for its share`.
+- **The reconciliation sheet does not mention clones.** It explains hard
+  links and iCloud placeholders; `ScanStats.cloneSharedBytes` is there to add.
 - **Not looked at in this round:** Largest and Types still swap to a spinner
   when the folder or the size basis changes (the rows are for another
   question, so this was left); Copies has no expand-all; the tree table's
