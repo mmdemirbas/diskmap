@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Disk Map — a disk space analyzer for macOS that reports numbers you can act on</title>
-<meta name="description" content="Native Swift disk analyzer for macOS: bytes actually allocated, iCloud placeholders counted as zero, hard links once. Treemap, sunburst, icicle, duplicate folders, a plan before anything goes to the Trash.">
-<meta property="og:title" content="Disk Map — a disk space analyzer for macOS that reports numbers you can act on">
-<meta property="og:description" content="Native Swift disk analyzer for macOS: bytes actually allocated, iCloud placeholders counted as zero, hard links once. Treemap, sunburst, icicle, duplicate folders, a plan before anything goes to the Trash.">
+<title>Disk Map: see how much space your Mac can really free</title>
+<meta name="description" content="See how much space your Mac can really free, and free it without losing the only copy: allocated bytes, iCloud placeholders counted as zero, hard links counted once, duplicate folders, and a plan before anything goes to the Trash.">
+<meta property="og:title" content="Disk Map: see how much space your Mac can really free">
+<meta property="og:description" content="See how much space your Mac can really free, and free it without losing the only copy: allocated bytes, iCloud placeholders counted as zero, hard links counted once, duplicate folders, and a plan before anything goes to the Trash.">
 <meta property="og:image" content="https://mmdemirbas.github.io/diskmap/assets/treemap-light.jpg">
 <link rel="canonical" href="https://mmdemirbas.github.io/diskmap/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23b45309'/%3E%3C/svg%3E">
@@ -28,10 +28,11 @@
 <main>
 <section class="hero"><div class="wrap">
   <p class="eyebrow">macOS 14+ · native Swift · English and Turkish · MIT</p>
-  <h1>Free space is not what Finder says it is.</h1>
-  <p class="lead">Finder counts purgeable content — evictable iCloud files, caches, local snapshots — as if it were already free. Disk Map shows capacity, used, purgeable and actually writable side by side, measures the bytes a file really occupies, and explains every byte it cannot attribute to a file instead of rounding the difference away.</p>
+  <h1>Free real space without losing the only copy.</h1>
+  <p class="lead">See capacity, used, purgeable and actually writable side by side, because Finder counts purgeable content as free. Every copy of a folder lands on one card marked <i>Stays</i> or <i>Trash</i> before anything moves, and each file counts for the bytes it really occupies.</p>
   <div class="cta"><a class="btn btn-solid" href="#install">Install</a><a class="btn btn-quiet" href="https://github.com/mmdemirbas/diskmap" rel=noopener><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>Source on GitHub</a></div>
-  <div class="stats"><div><b>66–70 s</b><span>to scan 11.6 million files on an 8 TB disk</span></div><div><b>49 B</b><span>of memory per file or folder in the tree</span></div><div><b>0</b><span>files opened to scan; nothing leaves the Mac</span></div></div>
+  
+  <div class="stats"><div><b>66–70 s</b><span>to scan 11.6 million files on an 8 TB disk</span></div><div><b>49 B</b><span>of memory per file or folder in the tree</span></div><div><b>0</b><span>files opened to scan, so iCloud never downloads a thing</span></div></div>
   <div class="visual"><figure class="hero-fig frame window"><div class="bar"><i></i><i></i><i></i></div><img src="assets/treemap-light.jpg" alt="Disk Map: the volume&#x27;s capacity bar across the top, a treemap of a folder on the left, the same folder as a tree table on the right" loading="eager" width="1920" height="1200"></figure></div>
 </div></section>
 
@@ -46,7 +47,7 @@
   
 </div></section>
 <section id="install"><div class="wrap">
-  <div class="section-head"><h2>Install</h2><p>From source, with Xcode for the Swift toolchain; the installer checks for it and says what is missing. macOS 14 or newer. No password prompt, no sandbox, nothing downloaded at run time.</p></div>
+  <div class="section-head"><h2>Install</h2><p class="release">No release yet: build it from source below.</p><p>From source, with Xcode for the Swift toolchain; the installer checks for it and says what is missing. macOS 14 or newer. No password prompt, no sandbox, nothing downloaded at run time.</p></div>
   <div class="install two"><div><h3>Build and install</h3><pre class="code"><code>git clone https://github.com/mmdemirbas/diskmap.git
 cd diskmap
 ./install.sh         <span class="c"># build, sign, install</span>
@@ -71,11 +72,17 @@ cd diskmap
   <div class="section-head"><h2>Go deeper</h2></div>
   <div class="links"><a class="link-card" href="https://github.com/mmdemirbas/diskmap#readme" rel=noopener><b>README</b><span>Every view and panel, folder comparison and sync, the installer's macOS details, the full measurements.</span><small>GitHub</small></a><a class="link-card" href="https://github.com/mmdemirbas/diskmap/blob/main/docs/scanning-speed.md" rel=noopener><b>Scanning speed</b><span>How fast the walk is, why it is not faster, and where the time goes, measured.</span><small>docs/scanning-speed.md</small></a><a class="link-card" href="https://github.com/mmdemirbas/diskmap/blob/main/docs/known-pitfalls.md" rel=noopener><b>Known pitfalls</b><span>The ordinary mistakes of tools like this, counting bytes twice or offering to delete the only copy, and what the code does about each.</span><small>docs/known-pitfalls.md</small></a></div>
 </div></section>
+
+<section id="feedback"><div class="wrap">
+  <div class="section-head"><h2>Feedback</h2><p>Issues and discussions are public, so an answer given once is there for the next person with the same question.</p></div>
+  <div class="links"><a class="link-card" href="https://github.com/mmdemirbas/diskmap/issues/new?template=bug.yml" rel=noopener><b>Report a problem</b><span>Something does not work the way this page says. The form asks for the version and the steps.</span></a><a class="link-card" href="https://github.com/mmdemirbas/diskmap/issues/new?template=idea.yml" rel=noopener><b>Suggest an idea</b><span>A missing feature, or a step that was harder than it should be.</span></a><a class="link-card" href="https://github.com/mmdemirbas/diskmap/discussions" rel=noopener><b>Ask a question</b><span>Not sure it is a bug, or want to talk an idea through first.</span></a></div>
+</div></section>
 </main>
 
 <footer><div class="wrap">
   <span>Disk Map</span>
   <span class="spacer"></span>
+  <a href="#feedback">Feedback</a>
   <a href="https://github.com/mmdemirbas/diskmap" rel="noopener">GitHub</a>
   <a href="https://mdemirbas.com/en/projects/diskmap/" rel="noopener">Muhammed Demirbaş</a>
   <a href="https://mdemirbas.com/" rel="noopener">Other projects</a>
