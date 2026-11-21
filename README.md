@@ -644,6 +644,12 @@ drawn by the app itself, so those controls come out as they look. It needs a
 logged-in session with a window server, but still no Screen Recording
 permission. `Scripts/screenshots.sh` uses it for the pictures in this README.
 
+## Feedback
+
+- Something broken? [Report a problem](https://github.com/mmdemirbas/diskmap/issues/new?template=bug.yml).
+- An idea, or a step that was harder than it should be? [Suggest an idea](https://github.com/mmdemirbas/diskmap/issues/new?template=idea.yml).
+- A question, or not sure it is a bug? [Start a discussion](https://github.com/mmdemirbas/diskmap/discussions).
+
 ## License
 
 MIT; see [LICENSE](LICENSE).
