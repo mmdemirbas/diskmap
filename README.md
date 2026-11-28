@@ -5,7 +5,7 @@ sandbox, built to report numbers you can act on.
 
 ![Disk Map: the volume's capacity bar across the top, a treemap of a folder on the left, the same folder as a tree table on the right](docs/images/treemap-light.png)
 
-Website: <https://mmdemirbas.github.io/diskmap/>
+Website: <https://tools.mdemirbas.com/diskmap/>
 
 ## Why it exists
 
