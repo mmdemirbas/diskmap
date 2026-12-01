@@ -131,6 +131,9 @@ func shortBytes(_ v: Int64) -> String {
     var value = Double(v < 0 ? 0 : v)
     var unit = 0
     while value >= 1000, unit < units.count - 1 { value /= 1000; unit += 1 }
+    // Above 100 there are no decimals, so 999.5 and up would print as 1,000
+    // of this unit; that is 1 of the next.
+    if value >= 999.5, unit < units.count - 1 { value /= 1000; unit += 1 }
     let f = NumberFormatter()
     f.locale = L10n.shared.locale
     f.numberStyle = .decimal

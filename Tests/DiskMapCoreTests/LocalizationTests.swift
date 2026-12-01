@@ -38,6 +38,22 @@ final class LocalizationTests: XCTestCase {
         XCTAssertTrue(en.hasSuffix("GB") && tr.hasSuffix("GB"))
     }
 
+    /// The unit is chosen before rounding, so 999,600 bytes was 999.6 KB,
+    /// shown with no decimals as "1,000 KB" — a figure that is never written
+    /// that way anywhere else, beside a "1 MB" for 1,000,000 bytes.
+    func testASizeThatRoundsUpToTheNextUnitIsShownInThatUnit() {
+        let loc = L10n.shared
+        let original = loc.preference
+        defer { loc.preference = original }
+        loc.preference = .en
+
+        XCTAssertEqual(shortBytes(999_600), "1 MB")
+        XCTAssertEqual(shortBytes(999_999_999), "1 GB")
+        XCTAssertEqual(shortBytes(999), "999 B")
+        XCTAssertEqual(shortBytes(999_400), "999 KB")
+        XCTAssertEqual(shortBytes(9_996), "10 KB")
+    }
+
     func testTurkishDiffersFromEnglishForTranslatedTerms() {
         let loc = L10n.shared
         let original = loc.preference
