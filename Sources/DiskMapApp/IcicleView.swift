@@ -49,6 +49,9 @@ struct IcicleView: View {
             }
             .onTapGesture(count: 1) { p in model.select(hit(p)?.node) }
             .contextMenu { menu(for: hovered ?? model.selection) }
+            // The pointer's cell is a node id; after a compaction it names
+            // another row, and the menu below would act on it.
+            .onChange(of: model.treeEpoch) { _, _ in hovered = nil }
             .overlay(alignment: .topLeading) { tooltip }
         }
     }

@@ -51,6 +51,9 @@ struct SunburstView: View {
                 model.select(segment.flatMap { $0.node >= 0 ? $0.node : nil })
             }
             .contextMenu { menu(for: hovered ?? model.selection) }
+            // The pointer's cell is a node id; after a compaction it names
+            // another row, and the menu below would act on it.
+            .onChange(of: model.treeEpoch) { _, _ in hovered = nil }
             .overlay(alignment: .topLeading) { tooltip }
         }
     }

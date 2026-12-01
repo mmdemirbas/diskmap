@@ -87,6 +87,24 @@ final class SearchModule: ObservableObject {
         searching = false
     }
 
+    /// The tree was compacted: the results renumbered, the search in flight
+    /// dropped (its results are in the old numbering). Returns whether one was.
+    @discardableResult
+    func remap(_ compaction: LiveTree.Compaction) -> Bool {
+        let wasSearching = task != nil && searching
+        task?.cancel()
+        task = nil
+        if wasSearching { searching = false }
+        results = results.compactMap { item in
+            compaction.map(item.node).map { node in
+                var moved = item
+                moved.node = node
+                return moved
+            }
+        }
+        return wasSearching
+    }
+
     func clear() {
         task?.cancel()
         results = []

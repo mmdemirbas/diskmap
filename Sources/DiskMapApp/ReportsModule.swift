@@ -70,6 +70,9 @@ final class ReportsModule: ObservableObject {
     /// them running at once. They would both finish, both write, and the one
     /// that happened to be slower would win.
     private var task: Task<Void, Never>?
+    /// True from a load's start until its answer lands, quiet loads too:
+    /// `summarizing` only says whether the screen shows it.
+    private var walking = false
 
     /// What the rows on screen were computed for. A reload that asks the same
     /// question of the same tree is the tree having moved, not the user having
@@ -111,6 +114,7 @@ final class ReportsModule: ObservableObject {
         // throw away a hash pass that is still valid.
         let revision = tree.changeCount
         task?.cancel()
+        walking = true
         task = Task { [weak self] in
             // The walk runs off the main thread and reports back onto it. The
             // hop is per message, not per node: the passes throttle their own
@@ -128,6 +132,7 @@ final class ReportsModule: ObservableObject {
                 return (data, Self.fingerprints(tree, checks))
             }.value
             guard !Task.isCancelled, let self else { return }
+            self.walking = false
             self.shown = asking
             self.lastDuration = Date().timeIntervalSince(started)
             self.lastFinished = Date()
@@ -219,6 +224,7 @@ final class ReportsModule: ObservableObject {
     /// was guarding.
     func clear() {
         task?.cancel()
+        walking = false
         shown = nil
         cancelAllVerifications()
         summary = nil
@@ -232,6 +238,92 @@ final class ReportsModule: ObservableObject {
         stale = false
         progress = nil
     }
+
+    // MARK: - Across a compaction
+
+    /// The tree was compacted: the rows on screen, renumbered, and the walk
+    /// in flight dropped.
+    ///
+    /// A walk that began before the compaction answers in the old numbering,
+    /// so it is cancelled and its result is never applied; the caller asks
+    /// again. A row whose files are no longer all in the tree loses them, and
+    /// a set left with one member goes, as in `forget`. A match is keyed by
+    /// the set of its ids, so every key moves to the key of its renumbered
+    /// set — which is the key the next report computes for it — and what
+    /// hangs off a key moves with it: whether the match is open, and a
+    /// verdict already reached. A check still reading is stopped and its row
+    /// goes back to unchecked: what it read is not carried across.
+    ///
+    /// Returns whether a walk was in flight.
+    @discardableResult
+    func remap(_ compaction: LiveTree.Compaction) -> Bool {
+        let wasWalking = walking
+        task?.cancel()
+        task = nil
+        walking = false
+        if wasWalking {
+            summarizing = false
+            progress = nil
+        }
+        if let asked = shown {
+            shown = compaction.map(asked.root).map {
+                (tree: asked.tree, root: $0, physical: asked.physical, duplicates: asked.duplicates)
+            }
+        }
+        summary?.largestFiles = compaction.map(summary?.largestFiles ?? [])
+        largeFiles = largeFiles.compactMap { file in
+            compaction.map(file.id).map {
+                LargeFile(id: $0, name: file.name, path: file.path, bytes: file.bytes,
+                          category: file.category, modified: file.modified)
+            }
+        }
+
+        var moved: [Int64: Int64] = [:]
+        func carried(_ copies: [PathRef], key: Int64) -> (copies: [PathRef], key: Int64)? {
+            let left = copies.compactMap { copy in compaction.map(copy.id).map { PathRef(id: $0, path: copy.path) } }
+            guard left.count > 1 else { return nil }
+            let renamed = matchKey(left.map(\.id))
+            // Only a set that came through whole is the same match.
+            if left.count == copies.count { moved[key] = renamed }
+            return (left, renamed)
+        }
+        folderMatches = folderMatches.compactMap { entry in
+            guard let (left, key) = carried(entry.copies, key: entry.id) else { return nil }
+            return FolderEntry(id: key, name: entry.name, bytes: entry.bytes,
+                               reclaimable: entry.reclaimable, exact: entry.exact,
+                               sharedItems: entry.sharedItems, comparedItems: entry.comparedItems,
+                               readBytes: entry.readBytes, copies: left, cloned: entry.cloned)
+        }
+        duplicates = duplicates.compactMap { entry in
+            guard let (left, key) = carried(entry.copies, key: entry.id) else { return nil }
+            return DuplicateEntry(id: key, name: entry.name, bytes: entry.bytes,
+                                  reclaimable: entry.reclaimable, readBytes: entry.readBytes,
+                                  copies: left)
+        }
+        matchGroups = folderMatches.map { $0.copies.map(\.id) } + duplicates.map { $0.copies.map(\.id) }
+
+        openMatches = Set(openMatches.compactMap { moved[$0] })
+        for token in verifyTokens.values { token.cancel() }
+        let running = Set(verifyTokens.keys)
+        verifyTokens.removeAll()
+        verifications = Dictionary(
+            verifications.compactMap { key, status in
+                guard !running.contains(key), status.outcome != nil || status.changed,
+                      let to = moved[key] else { return nil }
+                return (to, status)
+            },
+            uniquingKeysWith: { first, _ in first })
+        verifyPrints = Dictionary(
+            verifyPrints.compactMap { key, check in
+                guard !running.contains(key), let to = moved[key] else { return nil }
+                return (to, (nodes: compaction.map(check.nodes), print: check.print))
+            },
+            uniquingKeysWith: { first, _ in first })
+        return wasWalking
+    }
+
+    /// True while a content check is reading.
+    var verifying: Bool { !verifyTokens.isEmpty }
 
     // MARK: - Deep verification
 
@@ -364,6 +456,11 @@ final class ReportsModule: ObservableObject {
                                    onProgress: MatchProgress.Report? = nil) -> ReportData {
         // One lock acquisition: the store must not escape it.
         tree.withStore { store -> ReportData in
+            // A folder named before a compaction is some other row now. The
+            // load that asked is cancelled; this only keeps it from reading.
+            guard root >= 0, root < Int32(store.count) else {
+                return ReportData(summary: SubtreeSummary(), largest: [], duplicates: [], folders: [])
+            }
             let summary = Aggregate.summarize(store: store, root: root, usePhysicalSize: physical)
             let files = summary.largestFiles.map { id -> LargeFile in
                 let name = store.name(id)

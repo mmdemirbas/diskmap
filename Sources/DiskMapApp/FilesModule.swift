@@ -216,6 +216,24 @@ final class FilesModule: ObservableObject {
         }
     }
 
+    /// The tree was compacted: the rows renumbered, the load in flight
+    /// dropped (its rows are in the old numbering). Returns whether one was.
+    @discardableResult
+    func remap(_ compaction: LiveTree.Compaction) -> Bool {
+        let wasLoading = task != nil && loading
+        task?.cancel()
+        task = nil
+        if wasLoading { loading = false }
+        page.rows = page.rows.compactMap { row in
+            compaction.map(row.node).map { node in
+                var moved = row
+                moved.node = node
+                return moved
+            }
+        }
+        return wasLoading
+    }
+
     /// The offscreen renderer has no async phase, so it fills the table in one
     /// call rather than starting a task and drawing an empty screen.
     func reloadSynchronously(in tree: LiveTree) {

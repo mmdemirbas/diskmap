@@ -41,6 +41,8 @@ final class SpaceModule: ObservableObject {
     /// signature per folder, then the duplicate pass, then the rules — and a
     /// tree that keeps moving must not start a second before the first is done.
     private var task: Task<Void, Never>?
+    /// True from a load's start until its answer lands, quiet loads too.
+    private var walking = false
 
     /// Computed when asked for rather than kept up to date: it needs the match
     /// passes, and nobody wants to pay for those while browsing.
@@ -68,6 +70,7 @@ final class SpaceModule: ObservableObject {
         let revision = tree.changeCount
         let thresholds = self.thresholds
         task?.cancel()
+        walking = true
         task = Task { [weak self] in
             let report: MatchProgress.Report = { [weak self] step in
                 Task { @MainActor in
@@ -81,6 +84,7 @@ final class SpaceModule: ObservableObject {
                              withCopies: withCopies, onProgress: report)
             }.value
             guard !Task.isCancelled, let self else { return }
+            self.walking = false
             self.suggestions = found
             self.shown = asking
             self.loading = false
@@ -120,11 +124,43 @@ final class SpaceModule: ObservableObject {
     /// nodes, and nodes from a previous scan mean nothing to this one.
     func clear() {
         task?.cancel()
+        walking = false
         suggestions = []
         shown = nil
         loading = false
         stale = false
         progress = nil
+    }
+
+    /// The tree was compacted: the suggestions renumbered, the pass in flight
+    /// dropped (its answer is in the old numbering). A suggestion keeps what
+    /// is still in the tree; a set of copies left with one member is not a
+    /// set any more. Returns whether a pass was in flight.
+    @discardableResult
+    func remap(_ compaction: LiveTree.Compaction) -> Bool {
+        let wasLoading = walking
+        task?.cancel()
+        task = nil
+        walking = false
+        if wasLoading {
+            loading = false
+            progress = nil
+        }
+        if let asked = shown {
+            shown = compaction.map(asked.root).map { (tree: asked.tree, root: $0) }
+        }
+        func groups(_ sets: [[Int32]]) -> [[Int32]] {
+            sets.map(compaction.map).filter { $0.count > 1 }
+        }
+        suggestions = suggestions.map { old in
+            var s = old
+            s.nodes = compaction.map(old.nodes)
+            s.rest = compaction.map(old.rest)
+            s.groups = groups(old.groups)
+            s.candidateGroups = groups(old.candidateGroups)
+            return s
+        }
+        return wasLoading
     }
 
     nonisolated static func compute(tree: LiveTree, root: Int32,
@@ -134,6 +170,9 @@ final class SpaceModule: ObservableObject {
                                     withCopies: Bool = true,
                                     onProgress: MatchProgress.Report? = nil) -> [CleanupSuggestion] {
         tree.withStore { store in
+            // A folder named before a compaction is some other row now. The
+            // load that asked is cancelled; this only keeps it from reading.
+            guard root >= 0, root < Int32(store.count) else { return [] }
             guard withCopies else {
                 return Cleanup.suggest(store: store, root: root, folderCopies: [], fileCopies: [],
                                        thresholds: thresholds, excluding: excluding)

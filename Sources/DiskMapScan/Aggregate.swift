@@ -70,6 +70,8 @@ public struct SubtreeSummary: Sendable {
     public var files = 0
     public var directories = 0
     public var totalPhysical: Int64 = 0
+
+    public init() {}
 }
 
 /// Whole-subtree reports.

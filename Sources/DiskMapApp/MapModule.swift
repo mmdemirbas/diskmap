@@ -237,6 +237,25 @@ final class MapModule: ObservableObject {
         layoutCache.clear(); sunburstCache.clear(); icicleCache.clear()
     }
 
+    /// The tree was compacted: every id here, renumbered. A folder that is no
+    /// longer in the tree drops out of the history and the open rows; the
+    /// folder being looked at falls back to the root. The caller rebuilds.
+    func remap(_ compaction: LiveTree.Compaction) {
+        currentDirectory = compaction.map(currentDirectory) ?? 0
+        expanded = compaction.map(expanded)
+        backStack = compaction.map(backStack)
+        forwardStack = compaction.map(forwardStack)
+        revealedBeyondCap = Dictionary(
+            revealedBeyondCap.compactMap { key, pages in compaction.map(key).map { ($0, pages) } },
+            uniquingKeysWith: max)
+        selection = selection.flatMap(compaction.map)
+        scrollTo = scrollTo.flatMap(compaction.map)
+        // A cached picture names its cells by id. The revision in its key
+        // moves with the rebuild that follows, so none would be read again;
+        // dropped here so none is held either.
+        layoutCache.clear(); sunburstCache.clear(); icicleCache.clear()
+    }
+
     /// Where a freshly adopted tree opens.
     ///
     /// A startup-disk scan has two roots and effectively everything lives on
@@ -478,6 +497,10 @@ final class MapModule: ObservableObject {
         let rect = CGRect(origin: .zero, size: size).insetBy(dx: 1, dy: 1)
         let needle = filter.lowercased()
         return tree.withStore { store in
+            // A root from before a compaction; the result is never kept.
+            guard root >= 0, root < Int32(store.count) else {
+                return TreemapLayout(key: key, cells: [], info: [:], levels: levels, epoch: store.epoch)
+            }
             let laid = Treemap.layout(
                 store: store, root: root, in: rect, usePhysicalSize: physical, maxDepth: levels,
                 includeAtRoot: needle.isEmpty ? nil : { store.name($0).lowercased().contains(needle) })
@@ -489,7 +512,7 @@ final class MapModule: ObservableObject {
             span.end(["cells": .int(Int64(laid.count)),
                       "w": .int(Int64(size.width)), "h": .int(Int64(size.height)),
                       "view": .text("treemap")], minMilliseconds: 40)
-            return TreemapLayout(key: key, cells: laid, info: map, levels: levels)
+            return TreemapLayout(key: key, cells: laid, info: map, levels: levels, epoch: store.epoch)
         }
     }
 
@@ -514,6 +537,9 @@ final class MapModule: ObservableObject {
         let rect = CGRect(origin: .zero, size: size).insetBy(dx: 6, dy: 6)
         let needle = filter.lowercased()
         return tree.withStore { store in
+            guard root >= 0, root < Int32(store.count) else {
+                return SunburstLayout(key: key, segments: [], info: [:], epoch: store.epoch)
+            }
             let segments = Sunburst.layout(
                 store: store, root: root, in: rect, usePhysicalSize: physical, maxDepth: levels + 1,
                 includeAtRoot: needle.isEmpty ? nil : { store.name($0).lowercased().contains(needle) })
@@ -525,7 +551,7 @@ final class MapModule: ObservableObject {
             span.end(["cells": .int(Int64(segments.count)),
                       "w": .int(Int64(size.width)), "h": .int(Int64(size.height)),
                       "view": .text("sunburst")], minMilliseconds: 40)
-            return SunburstLayout(key: key, segments: segments, info: map)
+            return SunburstLayout(key: key, segments: segments, info: map, epoch: store.epoch)
         }
     }
 
@@ -536,6 +562,9 @@ final class MapModule: ObservableObject {
         let rect = CGRect(origin: .zero, size: size).insetBy(dx: 4, dy: 4)
         let needle = filter.lowercased()
         return tree.withStore { store in
+            guard root >= 0, root < Int32(store.count) else {
+                return IcicleLayout(key: key, cells: [], info: [:], epoch: store.epoch)
+            }
             let cells = Icicle.layout(
                 store: store, root: root, in: rect, usePhysicalSize: physical,
                 includeAtRoot: needle.isEmpty ? nil : { store.name($0).lowercased().contains(needle) })
@@ -547,7 +576,7 @@ final class MapModule: ObservableObject {
             span.end(["cells": .int(Int64(cells.count)),
                       "w": .int(Int64(size.width)), "h": .int(Int64(size.height)),
                       "view": .text("icicle")], minMilliseconds: 40)
-            return IcicleLayout(key: key, cells: cells, info: map)
+            return IcicleLayout(key: key, cells: cells, info: map, epoch: store.epoch)
         }
     }
 
@@ -600,6 +629,10 @@ final class MapModule: ObservableObject {
         let filter = filterText
         let names = rootNames
         let levels = levels
+        // Laid out against the tree as it is now. One that comes back from
+        // before a compaction is not stored: the views draw the latest
+        // picture while the next is computed, and hit-test against it.
+        let epoch = tree.epoch
         switch kind {
         case .treemap:
             if layoutCache.get(key) != nil { return }
@@ -607,7 +640,7 @@ final class MapModule: ObservableObject {
                 Self.compute(tree: tree, root: root, size: size, physical: physical,
                              filter: filter, key: key, levels: levels, rootNames: names)
             }.value
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, layout.epoch == epoch, tree.epoch == epoch else { return }
             layoutCache.set(layout)
         case .sunburst:
             if sunburstCache.get(key) != nil { return }
@@ -615,7 +648,7 @@ final class MapModule: ObservableObject {
                 Self.computeSunburst(tree: tree, root: root, size: size, physical: physical,
                                      filter: filter, key: key, levels: levels, rootNames: names)
             }.value
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, layout.epoch == epoch, tree.epoch == epoch else { return }
             sunburstCache.set(layout)
         case .icicle:
             if icicleCache.get(key) != nil { return }
@@ -623,7 +656,7 @@ final class MapModule: ObservableObject {
                 Self.computeIcicle(tree: tree, root: root, size: size, physical: physical,
                                    filter: filter, key: key, rootNames: names)
             }.value
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, layout.epoch == epoch, tree.epoch == epoch else { return }
             icicleCache.set(layout)
         }
         layoutToken &+= 1

@@ -160,18 +160,26 @@ enum DateFilter: String, CaseIterable, Identifiable {
     }
 }
 
-protocol KeyedLayout: Sendable { var key: String { get } }
+/// A laid-out picture. Its cells are node ids, so it belongs to the epoch of
+/// the store it was laid out from: a picture from before a compaction names
+/// other rows, and hit-testing it would put a context menu on another file.
+protocol KeyedLayout: Sendable {
+    var key: String { get }
+    var epoch: Int { get }
+}
 
 struct SunburstLayout: KeyedLayout {
     var key: String
     var segments: [SunburstSegment]
     var info: [Int32: CellInfo]
+    var epoch: Int = 0
 }
 
 struct IcicleLayout: KeyedLayout {
     var key: String
     var cells: [IcicleCell]
     var info: [Int32: CellInfo]
+    var epoch: Int = 0
 }
 
 /// One entry of the largest-files report.
@@ -193,6 +201,7 @@ struct TreemapLayout: KeyedLayout {
     /// here rather than read from the setting, which can be a step ahead of
     /// the layout on screen while the next one is computed.
     var levels: Int = 6
+    var epoch: Int = 0
 }
 
 /// Holds the most recent layout outside published state, so the Canvas can read
@@ -213,8 +222,12 @@ struct PathRef: Identifiable { let id: Int32; let path: String }
 
 /// A match is identified by the set of things it matches, not by any one of
 /// them: the same folder can appear in several matches.
+///
+/// A set, so the order the ids arrive in does not matter. That is what lets a
+/// key carried through a compaction's remap equal the key the next report
+/// computes, whichever order its pass happens to list the copies in.
 func matchKey(_ nodes: [Int32]) -> Int64 {
-    nodes.reduce(Int64(bitPattern: 0xcbf2_9ce4_8422_2325)) {
+    nodes.sorted().reduce(Int64(bitPattern: 0xcbf2_9ce4_8422_2325)) {
         ($0 ^ Int64($1)) &* 0x100_0000_01b3
     }
 }
@@ -326,6 +339,11 @@ struct PendingTrash: Identifiable, Equatable {
     /// What the sheet described, checked against the disk at the click.
     var length: Int64
     var modified: Int32
+    /// Where it was, and which compaction of the tree `node` belongs to. A
+    /// node id from another epoch names another row; the click is refused
+    /// rather than acted on.
+    var path: String = ""
+    var epoch: Int = 0
 }
 
 enum Phase: Equatable {
@@ -811,6 +829,8 @@ final class AppModel: ObservableObject {
     /// The groups the open review is judged against — the panel's matches, or
     /// the ones a suggestion came from.
     private var reviewGroups: [[Int32]] = []
+    /// The epoch of the tree the review plan's node ids belong to.
+    private var reviewEpoch = 0
     /// The hand-made ticks, while a suggestion's own list is under review.
     private var ticksSetAside: Set<Int32>?
     /// Not a constant so the offscreen renderer can point it at a fixture; a
@@ -992,6 +1012,7 @@ final class AppModel: ObservableObject {
         scanTargets = RootSet.normalize(["/"]).roots
         refreshVolume()
         observeVisibility()
+        observeMenus()
         observeMounts()
     }
 
@@ -1488,6 +1509,12 @@ final class AppModel: ObservableObject {
         live.onChange = { [weak self] in
             Task { @MainActor in self?.treeChanged() }
         }
+        live.onCompactionDue = { [weak self, weak live] in
+            Task { @MainActor in
+                guard let live else { return }
+                self?.compactionDue(live)
+            }
+        }
         live.startWatching()
         liveActive = live.liveUpdatesActive
         // After watching has begun: whether a comparison may be answered from
@@ -1514,6 +1541,150 @@ final class AppModel: ObservableObject {
         // an empty "Largest" or "Types" and only fills it once the user touches
         // something — which reads as the scan having found nothing.
         refreshSummary()
+    }
+
+    // MARK: - Compacting the tree
+    //
+    // docs/adr-2026-12-01-live-tree-compaction.md. The tree says when a
+    // compaction is due; this decides when it is safe, and rewrites every
+    // node id the app holds in the same turn as the swap.
+
+    /// Moves with every compaction, so a view holding a node id of its own —
+    /// the pointer's cell — can let it go.
+    @Published private(set) var treeEpoch = 0
+
+    /// What keeps a compaction from being applied right now.
+    enum CompactionBlocker: Equatable {
+        case review, trashConfirmation, sync, verification, scan, resume, menu
+    }
+
+    /// Nil when a compaction may be applied. Each of these is either the user
+    /// looking at node ids they are about to act on, or work that holds node
+    /// ids across moments it does not control.
+    var compactionBlocker: CompactionBlocker? {
+        if reviewing != nil { return .review }
+        if pendingTrash != nil { return .trashConfirmation }
+        if compare.syncRunning { return .sync }
+        if reports.verifying { return .verification }
+        if isScanning { return .scan }
+        if resuming != nil { return .resume }
+        // A context menu's actions captured their node when it was built,
+        // and the chosen one fires as tracking ends.
+        if menusOpen > 0 || Date().timeIntervalSince(lastMenuClosed) < 1 { return .menu }
+        return nil
+    }
+
+    private var compactionUnderWay = false
+    private var menusOpen = 0
+    private var lastMenuClosed = Date.distantPast
+    private var menuObservers: [NSObjectProtocol] = []
+
+    private func observeMenus() {
+        let center = NotificationCenter.default
+        menuObservers = [
+            center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil,
+                               queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.menusOpen += 1 }
+            },
+            center.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil,
+                               queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.menusOpen = max(0, self.menusOpen - 1)
+                    self.lastMenuClosed = Date()
+                }
+            },
+        ]
+    }
+
+    /// The tree has more dead rows than its threshold allows. Asked after
+    /// every flush while that is so; a moment that is not safe is skipped
+    /// and the next flush asks again.
+    func compactionDue(_ live: LiveTree) {
+        guard tree === live, !compactionUnderWay, compactionBlocker == nil else { return }
+        compactionUnderWay = true
+        live.prepareCompaction { [weak self] prepared in
+            Task { @MainActor in self?.compactionPrepared(prepared, for: live, waited: 0) }
+        }
+    }
+
+    /// How long a prepared copy may wait for a safe moment and a free lock.
+    /// Flushes wait with it, so this bounds how stale the tree can get.
+    static let compactionPatience: TimeInterval = 20
+
+    private func compactionPrepared(_ prepared: LiveTree.PreparedCompaction?, for live: LiveTree,
+                                    waited: TimeInterval) {
+        guard let prepared else { compactionUnderWay = false; return }
+        guard tree === live else {
+            live.discard(prepared)
+            compactionUnderWay = false
+            return
+        }
+        if compactionBlocker == nil {
+            switch live.tryCommit(prepared) {
+            case .committed(let done):
+                compactionUnderWay = false
+                applyCompaction(done)
+                return
+            case .stale:
+                compactionUnderWay = false
+                return
+            case .busy:
+                break
+            }
+        }
+        guard waited < Self.compactionPatience else {
+            live.discard(prepared)
+            compactionUnderWay = false
+            return
+        }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            self?.compactionPrepared(prepared, for: live, waited: waited + 0.5)
+        }
+    }
+
+    /// Compacts now, on whatever is open, and applies it. For the tests,
+    /// which need a compaction at a chosen moment — including the moments the
+    /// gates exist for, to show what happens if one is ever let through.
+    @discardableResult
+    func compactNow() -> Bool {
+        guard let tree, let done = tree.compactNow() else { return false }
+        applyCompaction(done)
+        return true
+    }
+
+    /// Every node id the app holds, rewritten through the remap, in the turn
+    /// the tree was swapped in, so nothing reads an old id against the new
+    /// store. Anything in flight that answers in old ids is cancelled and
+    /// asked again.
+    ///
+    /// The gates keep the review sheet, the trash confirmation and running
+    /// checks out of this. Should one be open anyway, the sheet and the
+    /// confirmation close (their ids are renumbered first, so the ticks come
+    /// back right) and the check stops; the trash path also refuses ids from
+    /// another epoch on its own.
+    func applyCompaction(_ compaction: LiveTree.Compaction) {
+        let began = DispatchTime.now().uptimeNanoseconds
+        let ticksBefore = checked.count
+        checked = compaction.map(checked)
+        ticksSetAside = ticksSetAside.map(compaction.map)
+        reviewGroups = reviewGroups.map(compaction.map).filter { $0.count > 1 }
+        if reviewing != nil { cancelBulkTrash() }
+        pendingTrash = nil
+        map.remap(compaction)
+        // Each returns whether it dropped a walk in flight; asked again below.
+        let dropped = [reports.remap(compaction), space.remap(compaction),
+                       files.remap(compaction), search.remap(compaction)]
+        treeEpoch = compaction.epoch
+        rebuild()
+        if dropped.contains(true) { scheduleLiveRefresh() }
+        Telemetry.record("app.compact", [
+            "before": .int(Int64(compaction.rowsBefore)), "after": .int(Int64(compaction.rowsAfter)),
+            "ticks": .int(Int64(checked.count)), "ticksDropped": .int(Int64(ticksBefore - checked.count)),
+            "walksDropped": .int(Int64(dropped.filter { $0 }.count)),
+            "remapMs": .double(Double(DispatchTime.now().uptimeNanoseconds - began) / 1e6),
+        ])
     }
 
     private func treeChanged() {
@@ -1982,6 +2153,7 @@ final class AppModel: ObservableObject {
     /// of what is ticked right now.
     func refreshReviewPlan() {
         guard let tree else { return }
+        reviewEpoch = tree.epoch
         switch tree.withStore({
             TrashPlanner.plan(store: $0, selected: checked, groups: reviewGroups,
                               syncRoots: syncRoots, excluded: excludedPaths)
@@ -2008,6 +2180,12 @@ final class AppModel: ObservableObject {
     /// can move, and a stale plan is a plan to delete the wrong thing.
     func confirmBulkTrash() {
         guard let tree, let approved = reviewPlan else { return }
+        // The plan on screen names nodes of the epoch it was made in.
+        guard tree.epoch == reviewEpoch else {
+            Telemetry.problem("bulk.stale", "the tree was compacted under the review")
+            toast = L10n.shared[.selectionChanged]
+            return
+        }
 
         let fresh = tree.withStore {
             TrashPlanner.plan(store: $0, selected: checked, groups: reviewGroups,
@@ -2027,10 +2205,12 @@ final class AppModel: ObservableObject {
             reviewPlan = plan
             return
         }
+        let epoch = reviewEpoch
         cancelBulkTrash()
         // The approved descriptions, not the fresh ones: a file rewritten in
         // place keeps its node, and the fresh plan describes it as it is now.
-        performTrash(approved.items.map { ($0.node, $0.bytes, $0.length, $0.modified) },
+        performTrash(approved.items.map { ($0.node, $0.bytes, $0.length, $0.modified, $0.path) },
+                     epoch: epoch,
                      label: L10n.shared.freedBytes(shortBytes(approved.bytes)))
     }
 
@@ -2279,7 +2459,8 @@ final class AppModel: ObservableObject {
                                     bytes: candidate.bytes,
                                     itemCount: candidate.itemCount,
                                     isDirectory: candidate.isDirectory,
-                                    length: candidate.length, modified: candidate.modified)
+                                    length: candidate.length, modified: candidate.modified,
+                                    path: candidate.path, epoch: tree?.epoch ?? 0)
     }
 
     /// One node through the same planner every other route to the Trash uses,
@@ -2324,17 +2505,34 @@ final class AppModel: ObservableObject {
     func confirmPendingTrash() {
         guard let p = pendingTrash else { return }
         pendingTrash = nil
+        // The sheet named a node of one epoch of the tree. A compaction since
+        // has renumbered it, and planning `p.node` now would plan whatever
+        // row holds that number.
+        guard tree?.epoch == p.epoch else {
+            Telemetry.problem("trash", "the tree was compacted under the confirmation")
+            toast = L10n.shared[.selectionChanged]
+            return
+        }
         // Planned again for the rules; described as the sheet showed it.
         guard let item = planOne(p.node) else { return }
-        performTrash([(item.node, item.bytes, p.length, p.modified)],
+        performTrash([(item.node, item.bytes, p.length, p.modified, p.path)], epoch: p.epoch,
                      label: L10n.shared.freedBytes(shortBytes(item.bytes)))
     }
 
     /// The one place anything is moved to the Trash. Everything above it
     /// decides *what*; this decides nothing.
-    private func performTrash(_ targets: [(node: Int32, bytes: Int64, length: Int64, modified: Int32)],
-                              label: String) {
+    private func performTrash(_ targets: [(node: Int32, bytes: Int64, length: Int64, modified: Int32,
+                                           path: String)],
+                              epoch: Int, label: String) {
         guard let tree, !targets.isEmpty else { return }
+        // Every node id here was read from the tree in `epoch`. A compaction
+        // since then renumbered the tree, and the same numbers now name other
+        // rows: nothing is moved on their word.
+        guard tree.epoch == epoch else {
+            Telemetry.problem("trash", "node ids from before a compaction")
+            toast = L10n.shared[.selectionChanged]
+            return
+        }
         // Each target carries the length and date the person approved, so the
         // one place anything is moved to the Trash can check that it is still
         // that thing. Not the tree's current figures: a relist updates a
@@ -2351,11 +2549,23 @@ final class AppModel: ObservableObject {
             // so it is dropped rather than trashed on no description at all.
             targets.compactMap { t -> FileActions.Target? in
                 guard t.node > 0, t.node < Int32(store.count) else { return nil }
+                // And each one still where it was approved. A node keeps its
+                // path for as long as it exists, so a node whose path differs
+                // is not the node that was approved, whatever renumbered it.
+                guard store.path(t.node) == t.path else { return nil }
                 let folder = store.isDirectory(t.node)
                 return FileActions.Target(
                     url: store.url(t.node), node: t.node, bytes: t.bytes, isFolder: folder,
                     length: folder ? -1 : t.length, modified: t.modified)
             }
+        }
+        // Nothing left that is still what was approved. Saying "freed" here
+        // would describe a Trash that did nothing.
+        guard !described.isEmpty else {
+            Telemetry.problem("trash", "no target is still the node that was approved")
+            toast = L10n.shared[.itemGone]
+            rebuild()
+            return
         }
         do {
             let (trashed, failures) = try FileActions.moveToTrash(described)
