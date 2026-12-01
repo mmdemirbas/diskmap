@@ -245,6 +245,7 @@ What grew since the last scan is its own screen; see
 | Parallelism | Work-stealing directory queue, saturates at 8–12 threads |
 | Storage | Structure-of-arrays, 32-bit node ids, contiguous child blocks — no `nextSibling` pointer |
 | Aggregation | Children always have a higher index than their parent, so subtree totals are one reverse pass |
+| Live updates | A relist appends a fresh child block and flags the old one, so node ids never change meaning. The flagged rows are counted, and once they pass half the live tree (and a million rows) the store is compacted off the main thread and every node id the app holds is renumbered in one step ([ADR](docs/adr-2026-12-01-live-tree-compaction.md)) |
 | Layout | Squarified treemap, recursion stops where a cell is too small to see |
 
 ### Measured on this machine
@@ -614,8 +615,19 @@ never as a dialog.
   reconciliation panel does not explain clones yet.
 - Directory metadata blocks are not counted (`ATTR_DIR_ALLOCSIZE` is not
   requested); this also shows up as unaccounted.
-- Live updates leave orphaned nodes behind on heavy churn. Memory grows slowly;
-  a rescan compacts.
+- **Live updates leave dead rows behind until the next compaction.** Every
+  relist that adds or removes an entry rebuilds the folder's child block; the
+  old block stays until the tree is compacted. In one long session on a busy
+  disk, a 15.5 M-node tree grew to 111.5 M rows in 18 hours before compaction
+  existed. Now the store is compacted once its dead rows pass half the live
+  tree and a million rows, so it stays within about 1.5 times the live tree
+  plus that floor. A compaction waits while a review, a trash confirmation, a
+  sync, a content check, a scan or a menu is open, and gives up after 20
+  seconds if none closes; a walk that was running when it lands (copies,
+  suggestions, search) starts again. The memory peak during a compaction is
+  the old store and the new one together. On a 100 k-file fixture a
+  compaction took 11–17 ms off the main thread (median) and about 1 ms to swap
+  in; how long it takes on a whole disk has not been measured yet.
 - **A stopped scan is partial, and says so.** It shows the tree as far as it
   got and marks what it did not scan. Copies and changes are held back, because
   a partial tree would give wrong answers. *Continue scanning* walks only what

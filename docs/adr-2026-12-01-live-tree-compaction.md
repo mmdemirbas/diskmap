@@ -206,3 +206,41 @@ durations only; a test checks that no field is text.
   Reopen when compaction frequency or its pause shows up in `metrics.jsonl`.
 - Option 1 would remove the pause entirely. Reopen if the remap pause on a
   real session is long enough to be seen.
+
+## Measurements (added after implementation)
+
+**Provisional.** Taken on 2026-12-01 on an Apple M1 Max (10 cores) with a load
+average near 100 from other work, at commit `5b55844`. Rates and times below
+depend on that load; the row counts depend much less on it.
+
+Setup: `dmbench fixture tmp/fixture 200 500` (200 folders of 500 files of
+100 bytes, 100,202 nodes). Each run is `dmbench live <fixture> 60 --churn`,
+with `--compact=50000` for the "after" runs, run with `DISKMAP_METRICS=0` so
+nothing is written to the metrics file. The churn adds a file to a random
+folder every 10 ms and removes the oldest one once a folder has more than five,
+so every change rebuilds a 500-entry block. Runs were interleaved: before,
+after, before, after. Leftover churn files (at most five per folder) carry over
+from one run to the next, so each run starts a few hundred nodes larger.
+
+| Run | Changes made | Rows at start → end | Peak rows | Dead rows at end | Compactions | Prepare median (max) | Commit median (max) | Footprint at end / peak, over the scanned tree |
+|---|---|---|---|---|---|---|---|---|
+| before 1 | 1,472 | 100,667 → 457,250 | 457,250 | 356,117 | – | – | – | +26.5 MB / +29.1 MB |
+| after 1 | 1,347 | 101,144 → 142,383 | 161,364 | 41,586 | 6 | 16.7 ms (128.0) | 0.59 ms (1.31) | +10.1 MB / +22.8 MB |
+| before 2 | 1,055 | 101,246 → 310,513 | 310,513 | 209,026 | – | – | – | +20.7 MB / +20.9 MB |
+| after 2 | 1,027 | 101,462 → 128,444 | 155,054 | 26,956 | 3 | 13.9 ms (124.7) | 0.90 ms (3.44) | +18.7 MB / +23.3 MB |
+
+What this shows, within its scope:
+
+- Without compaction the row count grew by 2.1–3.5 times in a minute and kept
+  growing with the number of changes. With it, the peak stayed between 1.53 and
+  1.60 times the live tree, which is the threshold (dead ≥ half the live tree)
+  plus the rows one flush appends before the next check.
+- "Commit" here is the tree's own swap (`tryCommit`), not the app's remap of
+  the ids it holds; that part was exercised by the tests but not timed on a
+  real session. `app.compact` in `metrics.jsonl` records it as `remapMs`.
+- Footprint did not separate the two arms clearly at this size: tens of
+  megabytes either way, with the allocator keeping freed memory. It is not
+  evidence for or against the memory claim on a whole disk.
+- Prepare time on a whole disk is not measured. It walks every row, so it is
+  expected to grow with the row count; a figure for a 15–25 M-row store needs a
+  run on such a tree.
