@@ -47,6 +47,10 @@ final class CompareModule: ObservableObject {
     /// time it draws.
     private var skippedPrefix: [Int] = []
     private var compareCancel: CancelToken?
+    /// The sync's own, so that nothing but its Cancel and closing the tool can
+    /// stop it. It used to share `compareCancel`, and a comparison asked for
+    /// from another tab cancelled a sync halfway through its steps.
+    private var syncCancel: CancelToken?
     private var compareGeneration = 0
 
     let settings: CompareSettings
@@ -62,6 +66,9 @@ final class CompareModule: ObservableObject {
     enum ComparePage { case diff, plan, result }
 
     func openCompare(left: String? = nil, right: String? = nil) {
+        // The tab is brought forward by the caller; while a sync writes, it
+        // shows that sync, and the sides it is writing stay the ones named.
+        guard !syncRunning else { return }
         if let left { compareLeft = left }
         if let right { compareRight = right }
         comparePage = .diff
@@ -97,8 +104,13 @@ final class CompareModule: ObservableObject {
     /// belonging to a screen.
     var alreadyScanned: FolderDiff.Supplier?
 
+    /// Refused while a sync runs: the folders are being written, so what a
+    /// walk read would be stale when the sync ends, and the sync's completion
+    /// clears the comparison anyway. "Compare again" is disabled on the result
+    /// page for the same reason; this holds it for every other way in — the
+    /// copies list, the map, an ignore pattern, the date tolerance.
     func runComparison() {
-        guard !compareLeft.isEmpty, !compareRight.isEmpty else { return }
+        guard !compareLeft.isEmpty, !compareRight.isEmpty, !syncRunning else { return }
         cancelComparison()
         compareGeneration += 1
         let generation = compareGeneration
@@ -374,7 +386,7 @@ final class CompareModule: ObservableObject {
     func runSync() {
         guard let plan = syncPlan, !syncRunning else { return }
         let token = CancelToken()
-        compareCancel = token
+        syncCancel = token
         syncRunning = true
         syncOutcome = nil
         syncProgress = SyncProgress(stepsDone: 0, stepsTotal: plan.steps.count,
@@ -389,7 +401,7 @@ final class CompareModule: ObservableObject {
             }.value
             guard let self else { return }
             self.syncRunning = false
-            self.compareCancel = nil
+            self.syncCancel = nil
             self.syncOutcome = outcome
             // The folders are as they are now, so anything on screen about how
             // they used to differ is stale. Measure again rather than let the
@@ -400,8 +412,8 @@ final class CompareModule: ObservableObject {
     }
 
     func cancelSync() {
-        compareCancel?.cancel()
-        compareCancel = nil
+        syncCancel?.cancel()
+        syncCancel = nil
     }
 
     func revealTrashedBySync() {
@@ -439,5 +451,6 @@ final class CompareModule: ObservableObject {
     func close() {
         cancelComparison()
         cancelCompareVerify()
+        cancelSync()
     }
 }

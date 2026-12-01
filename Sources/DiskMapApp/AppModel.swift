@@ -2256,6 +2256,9 @@ final class AppModel: ObservableObject {
     /// and holds no tree, so starting from a node in the scanned one is this
     /// object's job.
     func compareWith(_ node: Int32) {
+        // A sync in progress keeps the tool and its sides; see
+        // `CompareModule.runComparison`.
+        guard !syncRunning else { open(.compare); return }
         guard let tree, let path = tree.withStore({ store -> String? in
             guard node >= 0, node < Int32(store.count) else { return nil }
             return store.path(node)
@@ -2322,7 +2325,7 @@ final class AppModel: ObservableObject {
     }
 
     func setCompareSide(_ side: Side, _ url: URL) {
-        guard let path = folderPath(of: url) else { return }
+        guard !syncRunning, let path = folderPath(of: url) else { return }
         if side == .left { compareLeft = path } else { compareRight = path }
         compare.clearResult()
         if canCompare { runComparison() }

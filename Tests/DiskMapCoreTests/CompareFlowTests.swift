@@ -106,6 +106,54 @@ final class CompareFlowTests: XCTestCase {
         XCTAssertNil(m.folderComparison)
     }
 
+    /// The tools are tabs, so the copies list's "Compare" button and the map's
+    /// compare button stay in reach while a sync writes. Pressing one used to
+    /// cancel the sync through the token slot the two shared, move the page off
+    /// the progress, and let the sync's completion clear whatever comparison
+    /// had been started meanwhile. A sync is stopped by its own Cancel or by
+    /// closing the tool, and nothing else.
+    func testAComparisonAskedForMidSyncDoesNotStopTheSync() async throws {
+        let count = 300
+        for i in 0..<count { try write(left, "f\(i).bin", bytes: 2000) }
+
+        let m = model()
+        m.runComparison()
+        try await waitFor("the comparison") { m.folderComparison != nil }
+        m.syncDirection = .mirrorLeftToRight
+        m.previewSync()
+        XCTAssertEqual(try XCTUnwrap(m.syncPlan).steps.count, count)
+
+        m.runSync()
+        XCTAssertTrue(m.syncRunning)
+        m.openCompare(left: left.path, right: right.path)
+        m.runComparison()
+        XCTAssertEqual(m.comparePage, .result, "the progress and its Cancel stay on screen")
+        XCTAssertFalse(m.comparing, "nothing reads the folders while they are being written")
+
+        try await waitFor("the sync") { m.syncOutcome != nil }
+        let outcome = try XCTUnwrap(m.syncOutcome)
+        trashed += outcome.trashed.compactMap(\.trashURL)
+        XCTAssertFalse(outcome.cancelled, "the sync was stopped by a comparison nobody asked to stop it")
+        XCTAssertEqual(outcome.completed, count)
+        XCTAssertNil(m.folderComparison)
+    }
+
+    /// Closing the tool still stops a sync, as it did when the two shared one
+    /// token.
+    func testClosingTheToolStillStopsASync() async throws {
+        for i in 0..<300 { try write(left, "f\(i).bin", bytes: 2000) }
+        let m = model()
+        m.runComparison()
+        try await waitFor("the comparison") { m.folderComparison != nil }
+        m.previewSync()
+        m.runSync()
+        m.closeCompare()
+        try await waitFor("the sync") { m.syncOutcome != nil }
+        let outcome = try XCTUnwrap(m.syncOutcome)
+        trashed += outcome.trashed.compactMap(\.trashURL)
+        XCTAssertTrue(outcome.cancelled)
+    }
+
     /// Changing a filter must not go back to the disk: the comparison is
     /// already in hand, and re-walking it would be seconds of nothing on a
     /// screen that was showing an answer a moment ago.
