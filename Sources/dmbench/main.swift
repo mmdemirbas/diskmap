@@ -158,13 +158,22 @@ func cmdDupes(_ paths: [String]) {
     }
 
     let folderStart = DispatchTime.now().uptimeNanoseconds
-    let folders = FolderMatches.find(store: store, root: 0, limit: 10_000)
-    let folderElapsed = Double(DispatchTime.now().uptimeNanoseconds - folderStart) / 1e9
+    let signatures = FolderMatches.signatures(store)
+    let hashed = DispatchTime.now().uptimeNanoseconds
+    let folders = FolderMatches.find(store: store, root: 0, limit: 10_000, precomputed: signatures)
+    let folderEnd = DispatchTime.now().uptimeNanoseconds
+    let folderElapsed = Double(folderEnd - folderStart) / 1e9
+    // What the copies screen shows on top: every extra copy, nothing counted twice.
+    let total = Duplicates.reclaimable(store: store, folders: folders, files: groups)
+    let totalElapsed = Double(DispatchTime.now().uptimeNanoseconds - folderEnd) / 1e9
     print("\nfolder matches")
     print("  exact              \(folders.filter(\.exact).count)")
     print("  partial            \(folders.filter { !$0.exact }.count)")
     print("  reclaimable        \(fmt(folders.reduce(Int64(0)) { $0 + $1.reclaimable }))")
-    print("  pass took          \(String(format: "%.2fs", folderElapsed))")
+    print("  pass took          \(String(format: "%.2fs", folderElapsed))"
+          + "  (hashing \(String(format: "%.2fs", Double(hashed - folderStart) / 1e9)),"
+          + " matching \(String(format: "%.2fs", Double(folderEnd - hashed) / 1e9)))")
+    print("  all copies         \(fmt(total)), counted in \(String(format: "%.3fs", totalElapsed))")
     for match in folders.prefix(10) {
         let shape = match.exact ? "identical"
             : "\(match.sharedItems)/\(match.comparedItems) shared"
@@ -172,6 +181,40 @@ func cmdDupes(_ paths: [String]) {
               + "  \(match.nodes.count) x \(fmt(match.bytes))  \(shape)")
         for node in match.nodes.prefix(3) { print("      \(store.path(node))") }
     }
+
+    // The same passes again on the tree already in memory, timed by the CPU
+    // this thread spent rather than by the clock: on a machine loaded by other
+    // work the clock mostly measures waiting. The least of five is the cost.
+    func cpu() -> Double { Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e9 }
+    var best = (hash: Double.infinity, match: Double.infinity, total: Double.infinity)
+    var again: [FolderMatch] = []
+    for _ in 0..<5 {
+        let t0 = cpu()
+        let sig = FolderMatches.signatures(store)
+        let t1 = cpu()
+        again = FolderMatches.find(store: store, root: 0, limit: 10_000, precomputed: sig)
+        let t2 = cpu()
+        _ = Duplicates.reclaimable(store: store, folders: again, files: groups)
+        let t3 = cpu()
+        best = (min(best.hash, t1 - t0), min(best.match, t2 - t1), min(best.total, t3 - t2))
+    }
+    print(String(format: "\nleast CPU of 5 in memory: hashing %.3fs, matching %.3fs, all copies %.3fs",
+                 best.hash, best.match, best.total))
+    // Work that does not depend on the machine: the nodes a walk per matched
+    // folder visits, against the nodes of the whole tree that one pass visits.
+    var perFolder = 0
+    for match in again {
+        for node in match.nodes {
+            var stack = [node]
+            while let n = stack.popLast() {
+                perFolder += 1
+                if store.isDirectory(n) { stack.append(contentsOf: store.children(n)) }
+            }
+        }
+    }
+    let symlinks = store.flags.reduce(0) { $0 + ($1 & NodeFlags.symlink.rawValue != 0 ? 1 : 0) }
+    print("  nodes a walk per matched folder visits \(perFolder), the tree \(store.count);"
+          + " symlinks \(symlinks)")
 }
 
 /// End-to-end check of the deep path: plan two or more real folders, read every
