@@ -110,6 +110,39 @@ final class TrashPlanTests: XCTestCase {
                        .wouldRemoveEveryCopy("clip.mov"))
     }
 
+    /// The mirror image of the case above. Two folders the app called copies,
+    /// one of them selected whole and a file *inside the other* selected too:
+    /// the second folder is still there, so it read as the copy that stays —
+    /// but the file that went from it was the last one of its kind, its twin
+    /// having gone with the first folder. The copy report does not list files
+    /// inside matched folders separately, so no other group stood guard.
+    func testAFileTakenFromTheSurvivingFolderCopyIsRefused() throws {
+        for side in ["a", "b"] {
+            try write("\(side)/x.bin", 40_000)
+            try write("\(side)/y.bin", 50_000)
+        }
+        scan()
+        let folders = [try node("a"), try node("b")]
+        let selection = [try node("a"), try node("b/x.bin")]
+        XCTAssertEqual(try refusal(plan(selection, groups: [folders])),
+                       .wouldRemoveEveryCopy("a"))
+    }
+
+    /// Something inside the surviving copy may go when the app knows another
+    /// copy of *it* is staying: nothing is then lost.
+    func testAFileTakenFromTheSurvivingFolderIsAllowedWhenItsOwnCopyStays() throws {
+        for side in ["a", "b"] {
+            try write("\(side)/x.bin", 40_000)
+            try write("\(side)/y.bin", 50_000)
+        }
+        try write("c/x.bin", 40_000)
+        scan()
+        let folders = [try node("a"), try node("b")]
+        let files = [try node("b/x.bin"), try node("c/x.bin")]
+        let plan = try success(plan([try node("a"), try node("b/x.bin")], groups: [folders, files]))
+        XCTAssertEqual(plan.items.count, 2)
+    }
+
     /// A group whose members are already gone cannot be protected by keeping
     /// one of them, and must not be silently ignored either.
     func testAGroupWithNoLivingMemberIsRefused() throws {

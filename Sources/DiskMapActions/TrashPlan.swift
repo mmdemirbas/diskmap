@@ -175,13 +175,32 @@ public enum TrashPlanner {
         // surviving only if it is neither selected nor sitting inside a folder
         // that is — selecting one copy and the other copy's parent folder would
         // otherwise wipe out both.
-        for group in groups where group.count > 1 {
-            let survivors = group.filter { member in
-                guard member > 0, member < Int32(store.count),
-                      !store.flagSet(member).contains(.removed) else { return false }
-                let memberPath = store.path(member)
-                return !keep.contains { RootSet.isInside(memberPath, $0.path) }
+        //
+        // A member that stays while something inside it goes is only a copy
+        // of what is left in it. It still counts when everything taken from it
+        // has a surviving copy of its own in some other group; otherwise the
+        // thing taken may have been the last of its kind.
+        let living = groups.filter { $0.count > 1 }
+        var verdict: [Int32: Bool] = [:]
+        func survives(_ member: Int32) -> Bool {
+            if let known = verdict[member] { return known }
+            verdict[member] = false   // a cycle proves nothing
+            guard member > 0, member < Int32(store.count),
+                  !store.flagSet(member).contains(.removed) else { return false }
+            let memberPath = store.path(member)
+            if keep.contains(where: { RootSet.isInside(memberPath, $0.path) }) { return false }
+            for taken in keep where RootSet.isInside(taken.path, memberPath) {
+                let covered = living.contains { group in
+                    group.contains(taken.node)
+                        && group.contains { $0 != taken.node && survives($0) }
+                }
+                if !covered { return false }
             }
+            verdict[member] = true
+            return true
+        }
+        for group in living {
+            let survivors = group.filter(survives)
             if survivors.isEmpty {
                 let name = group.first.map { store.name($0) } ?? ""
                 return .failure(.wouldRemoveEveryCopy(name))
