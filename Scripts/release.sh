@@ -26,9 +26,10 @@ USAGE
                   [--support-email <address>] [--allow-dirty]
 
 OPTIONS
-    --identity <name>          codesign identity, as `security find-identity
-                               -p codesigning` lists it. For a release others
-                               can open: "Developer ID Application: Name (TEAMID)".
+    --identity <name|SHA-1>    codesign identity: its quoted name or its hash,
+                               as `security find-identity -p codesigning` lists
+                               them. For a release others can open:
+                               "Developer ID Application: Name (TEAMID)".
                                Omitted: ad-hoc, marked not for distribution.
     --notary-profile <name>    keychain profile made by `xcrun notarytool
                                store-credentials`. Given: the app and the DMG
@@ -72,9 +73,14 @@ while [ $# -gt 0 ]; do
 done
 
 # Apple notarizes only Developer ID signatures; anything else would upload,
-# wait, and come back Invalid.
+# wait, and come back Invalid. A hash is looked up to the name it stands for.
+IDENTITY_NAME="$IDENTITY"
+if [[ "$IDENTITY" =~ ^[0-9A-Fa-f]{40}$ ]]; then
+    IDENTITY_NAME="$(security find-identity -p codesigning 2>/dev/null \
+        | grep -iE "^ *[0-9]+\) $IDENTITY " | head -1 | sed -E 's/^[^"]*"(.*)".*$/\1/')"
+fi
 DEVELOPER_ID=0
-[[ "$IDENTITY" == "Developer ID Application:"* ]] && DEVELOPER_ID=1
+[[ "$IDENTITY_NAME" == "Developer ID Application:"* ]] && DEVELOPER_ID=1
 if [ -n "$NOTARY_PROFILE" ] && [ "$DEVELOPER_ID" -eq 0 ]; then
     echo "--notary-profile needs --identity \"Developer ID Application: …\"." >&2
     exit 2
@@ -182,7 +188,7 @@ printf '    %s\n    %s\n    %s\n' "$PWD/$APP" "$PWD/$DMG" "$PWD/$SUM"
 if [ "$DEVELOPER_ID" -eq 0 ] || [ -z "$NOTARY_PROFILE" ]; then
     printf '\n%s%s%s\n' "$RED$BOLD" "!!! NOT FOR DISTRIBUTION !!!" "$RESET"
     if [ -z "$IDENTITY" ]; then
-        echo "    Ad-hoc signed: macOS refuses to open it on any Mac but this one."
+        echo "    Ad-hoc signed: once downloaded, Gatekeeper refuses to open it on any Mac."
     elif [ "$DEVELOPER_ID" -eq 0 ]; then
         echo "    Signed with '$IDENTITY', which is not a Developer ID Application"
         echo "    certificate: Gatekeeper refuses it on other Macs."

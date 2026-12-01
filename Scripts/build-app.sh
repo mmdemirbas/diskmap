@@ -88,9 +88,16 @@ fi
 
 # Never hand codesign an identity that is not in the keychain: it fails with
 # "no identity found" after the build has already succeeded, which reads as a
-# build failure.
-if [ "$IDENTITY" != "-" ] \
-   && ! security find-identity -p codesigning 2>/dev/null | grep -qF "\"$IDENTITY\""; then
+# build failure. An identity is its quoted name or its SHA-1 hash; the hash is
+# the way to pick one of two certificates with the same name, which a renewed
+# Developer ID certificate leaves behind.
+identity_known() {
+    local listing
+    listing="$(security find-identity -p codesigning 2>/dev/null)"
+    grep -qF "\"$1\"" <<< "$listing" && return 0
+    [[ "$1" =~ ^[0-9A-Fa-f]{40}$ ]] && grep -qiE "^ *[0-9]+\) $1 " <<< "$listing"
+}
+if [ "$IDENTITY" != "-" ] && ! identity_known "$IDENTITY"; then
     if [ "$RELEASE" -eq 1 ]; then
         echo "Signing identity '$IDENTITY' is not in the keychain." >&2
         echo "List what is there: security find-identity -p codesigning" >&2
