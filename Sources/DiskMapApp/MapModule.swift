@@ -370,8 +370,7 @@ final class MapModule: ObservableObject {
     private func info(for node: Int32) -> ItemInfo? {
         guard let tree, let volume else { return nil }
         return tree.withStore { store -> ItemInfo? in
-            guard node >= 0, node < Int32(store.count),
-                  !store.flagSet(node).contains(.removed) else { return nil }
+            guard node >= 0, node < Int32(store.count), !store.isGone(node) else { return nil }
             let rawName = store.name(node)
             let name = displayName(rawName)
             let isDir = store.isDirectory(node)
@@ -400,7 +399,9 @@ final class MapModule: ObservableObject {
             // nearest ancestor that still exists rather than showing a blank.
             var dir = currentDirectory
             if dir < 0 || dir >= Int32(store.count) { dir = 0 }
-            while dir > 0 && store.flagSet(dir).contains(.removed) { dir = store.parent[Int(dir)] }
+            // Gone rather than flagged: a removed folder's subfolders keep
+            // their rows unflagged, and the one on screen may be one of them.
+            while dir > 0 && store.isGone(dir) { dir = store.parent[Int(dir)] }
 
             var out: [Row] = []
             appendRows(store, parent: dir, depth: 0, physical: physical,

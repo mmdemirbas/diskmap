@@ -988,9 +988,9 @@ final class AppModel: ObservableObject {
             let listed = Set(self.reports.matchGroups.joined())
             let wereCopies = Set(before.joined())
             let standing: Set<Int32> = self.tree?.withStore { store in
-                self.checked.filter {
-                    $0 > 0 && $0 < Int32(store.count) && !store.flagSet($0).contains(.removed)
-                }
+                // Gone, not only flagged: removing a folder flags the folder
+                // alone, and a tick on something inside it is as stale.
+                self.checked.filter { $0 > 0 && $0 < Int32(store.count) && !store.isGone($0) }
             } ?? []
             self.checked = self.checked.filter {
                 listed.contains($0) || (!wereCopies.contains($0) && standing.contains($0))

@@ -417,6 +417,47 @@ final class ReviewFlowTests: XCTestCase {
         XCTAssertEqual(model.checkedBytes, 0)
     }
 
+    /// A folder removed outside the app reaches the tree as the folder's own
+    /// `.removed` flag; what was inside keeps its row, unflagged. The tick
+    /// retention after a report reload asked only for the node's own flag, so
+    /// a tick on a file inside the removed folder survived and the count under
+    /// the list went on announcing bytes that were no longer on the disk.
+    func testATickInsideAFolderRemovedElsewhereIsDroppedOnTheNextReload() throws {
+        try write("old/inside.bin", 400_000)
+        try write("kept.bin", 100_000)
+        let model = ready()
+        model.open(.duplicates)
+        let inside = try node(model, "old/inside.bin")
+        let kept = try node(model, "kept.bin")
+        model.toggleChecked(inside)
+        model.toggleChecked(kept)
+        XCTAssertEqual(model.checked, [inside, kept])
+
+        let tree = try XCTUnwrap(model.tree)
+        tree.markRemoved(try node(model, "old"))
+        XCTAssertTrue(tree.withStore { $0.isGone(inside) })
+        model.refreshSummarySync()
+        XCTAssertEqual(model.checked, [kept], "a tick inside a removed folder survived the reload")
+    }
+
+    /// The same rule in the map: a folder being looked at that went with a
+    /// removed parent is climbed out of, and a selection inside it is let go,
+    /// rather than the screen listing and describing what is no longer there.
+    func testTheMapClimbsOutOfAFolderInsideARemovedOne() throws {
+        try write("old/sub/inside.bin", 400_000)
+        try write("kept.bin", 100_000)
+        let model = ready()
+        let sub = try node(model, "old/sub")
+        model.enter(sub)
+        model.select(try node(model, "old/sub/inside.bin"))
+        XCTAssertNotNil(model.map.selectedInfo)
+
+        try XCTUnwrap(model.tree).markRemoved(try node(model, "old"))
+        model.rebuild()
+        XCTAssertEqual(model.currentDirectory, 0, "the map stayed in a folder inside a removed one")
+        XCTAssertNil(model.map.selectedInfo, "the selection inside a removed folder was still described")
+    }
+
     /// The same through the one-item sheet.
     func testAFileRewrittenWhileTheSheetIsUpIsNotTrashed() throws {
         try write("draft.bin", 400_000)
