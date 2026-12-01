@@ -10,6 +10,10 @@ summary = "Build, sign and open the app from ./build without installing"
 [operations.build]
 summary = "Assemble and sign build/DiskMap.app"
 
+[operations.release]
+summary = "Signed DMG and its SHA-256 in build/, notarized with --notary-profile; ad-hoc without --identity (publishes nothing)"
+intent = "build"
+
 [operations.test]
 summary = "swift test"
 

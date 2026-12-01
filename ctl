@@ -11,6 +11,10 @@ op_build() { Scripts/build-app.sh "$@"; }
 
 op_test() { swift test "$@"; }
 
+# Builds and signs; never tags, uploads or publishes. Flags: --identity,
+# --notary-profile, --support-email, --allow-dirty (Scripts/release.sh --help).
+op_release() { Scripts/release.sh "$@"; }
+
 # `make bench` runs `dmbench volume`; dmbench does that by itself when given no
 # command, so its other commands can pass through here.
 op_bench() {
