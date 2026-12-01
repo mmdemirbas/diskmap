@@ -392,16 +392,19 @@ public enum SyncPlanner {
         if let check = contentCheck, !check.agreed { return .failure(.notRedundant) }
 
         let bytes = side == .left ? comparison.leftTotal : comparison.rightTotal
-        // The folder as it stands right now, so the runner can tell whether
-        // anything was put into it between here and the button.
+        // The folder as the comparison found it, so the runner can tell
+        // whether anything was put into it since: not as it stands now,
+        // which would already include whatever landed after the comparison.
         var info = stat()
         guard lstat(target, &info) == 0 else { return .failure(.notRedundant) }
+        let compared = side == .left ? comparison.leftModified : comparison.rightModified
         let step = SyncStep(id: 0, action: .remove, relativePath: "", source: nil,
                             target: RawPath(target), isDirectory: true, bytes: bytes,
                             replacedBytes: 0, syncProvider: syncRoots.provider(for: target),
                             dataless: false,
                             targetIsFolder: true, targetBytes: -1,
-                            targetModified: Int32(truncatingIfNeeded: info.st_mtimespec.tv_sec),
+                            targetModified: compared != 0
+                                ? compared : Int32(truncatingIfNeeded: info.st_mtimespec.tv_sec),
                             coversIgnored: comparison.tree.coversIgnored(0, on: side))
         return .success(SyncPlan(
             direction: side == .left ? .mirrorRightToLeft : .mirrorLeftToRight,

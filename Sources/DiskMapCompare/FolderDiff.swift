@@ -205,6 +205,11 @@ public struct FolderComparison: Sendable {
     /// Relative paths that the deep check found to differ despite matching
     /// metadata. Empty until `verify` has run.
     public var verifiedAt: Date?
+    /// Each folder's own date, read before the walk began. Taking a side
+    /// whole is checked against this, so anything landing in it after the
+    /// comparison looked stops the step. Zero when nobody read it.
+    public var leftModified: Int32 = 0
+    public var rightModified: Int32 = 0
 
     /// Where an entry is on one side, as something the disk will recognise.
     public func pathBytes(_ relative: [UInt8], on side: Side) -> RawPath {
@@ -271,6 +276,13 @@ public enum CompareRefusal: Error, Sendable, Equatable {
 /// without changing its length reads as identical here. `verify` is the answer
 /// to that, and it reads every byte, so it only runs when asked.
 public enum FolderDiff {
+    /// A folder's own modification date, or zero when it cannot be read.
+    static func modifiedDate(_ path: String) -> Int32 {
+        var info = stat()
+        guard lstat(path, &info) == 0 else { return 0 }
+        return Int32(truncatingIfNeeded: info.st_mtimespec.tv_sec)
+    }
+
     /// A folder that has already been walked, if the caller has one.
     ///
     /// Comparing two folders needs each side as a store whose node 0 is that
@@ -296,6 +308,8 @@ public enum FolderDiff {
         if isInside(left, right) { return .failure(.nested(inner: left, outer: right)) }
         if isInside(right, left) { return .failure(.nested(inner: right, outer: left)) }
 
+        // Before the walk, so a change during it moves the date past this.
+        let leftModified = modifiedDate(left), rightModified = modifiedDate(right)
         let span = Telemetry.begin("compare")
         let leftScan = alreadyScanned?(left) ?? scan(left, cancel: cancel)
         let rightScan = alreadyScanned?(right) ?? scan(right, cancel: cancel)
@@ -322,7 +336,7 @@ public enum FolderDiff {
         for index in entries.indices { entries[index].id = index }
         summary.ignored = tree.ignored
 
-        let comparison = FolderComparison(
+        var comparison = FolderComparison(
             left: left, right: right, tree: tree, options: options,
             entries: entries, summary: summary,
             leftTotal: ls.totalPhysical.first ?? 0, rightTotal: rs.totalPhysical.first ?? 0,
@@ -333,6 +347,8 @@ public enum FolderDiff {
             elapsed: Date().timeIntervalSince(started),
             volumesInside: leftSignatures.volumes.map { ls.path($0) }
                 + rightSignatures.volumes.map { rs.path($0) })
+        comparison.leftModified = leftModified
+        comparison.rightModified = rightModified
 
         span.end(["entries": .int(Int64(entries.count)),
                   "treeNodes": .int(Int64(tree.count)),

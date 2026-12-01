@@ -161,6 +161,34 @@ final class SyncSafetyTests: XCTestCase {
 
     // MARK: - Between planning and running
 
+    /// "This side holds nothing the other lacks" is true of the folder as the
+    /// comparison saw it. The step that takes it whole recorded the folder's
+    /// date when the plan was *previewed*, not when it was compared — so a
+    /// file landing in it in between moved the date before it was written
+    /// down, the runner's check agreed, and the one copy of that file went to
+    /// the Trash with a folder called redundant.
+    func testAFileAddedAfterTheComparisonStopsAWholeSideGoing() throws {
+        try write(left, "twin.bin", bytes: 64)
+        try write(right, "twin.bin", bytes: 64)
+        let comparison = try compare()
+        XCTAssertTrue(comparison.summary.isCoveredByTheOtherSide(.right))
+
+        // Lands after the comparison, before anyone looks at the plan. A
+        // second on, because dates are stored to the second.
+        Thread.sleep(forTimeInterval: 1.1)
+        try write(right, "only-here.bin", bytes: 500, fill: 3)
+
+        let plan: SyncPlan
+        switch SyncPlanner.removeRedundant(comparison, side: .right) {
+        case .success(let p): plan = p
+        case .failure: return   // refusing outright is also right
+        }
+        let outcome = SyncRunner.run(plan)
+        trashed += outcome.trashed.compactMap(\.trashURL)
+        XCTAssertTrue(fm.fileExists(atPath: right.appendingPathComponent("only-here.bin").path),
+                      "a file the comparison never saw went to the Trash with the folder")
+    }
+
     /// A plan is read, and then carried out a moment later. If what it points
     /// at is no longer what it described, the step is not the step that was
     /// approved, and it must not run.
