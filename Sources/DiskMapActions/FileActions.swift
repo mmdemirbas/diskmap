@@ -68,7 +68,15 @@ public enum FileActions {
                 ? "a folder is there now, not the file that was described"
                 : "a file is there now, not the folder that was described"
         }
-        if !isFolder, bytes >= 0, info.st_size != bytes {
+        // The scan measures every fork (`ATTR_FILE_TOTALSIZE`); `st_size` is
+        // the data fork alone. Without the resource fork added back, a file
+        // that has one reads as changed on every attempt and can never go.
+        // A compressed file's hidden fork stays hidden here, as it does there.
+        let resourceFork = path.withCString {
+            getxattr($0, XATTR_RESOURCEFORK_NAME, nil, 0, 0, XATTR_NOFOLLOW)
+        }
+        let length = Int64(info.st_size) + Int64(max(0, resourceFork))
+        if !isFolder, bytes >= 0, length != bytes {
             return "its size changed after the plan was made, so look again"
         }
         if Int32(truncatingIfNeeded: info.st_mtimespec.tv_sec) != modified {

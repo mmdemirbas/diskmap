@@ -87,6 +87,33 @@ final class TrashDriftTests: XCTestCase {
                       + "with the new file inside it")
     }
 
+    /// The scan measures a file as all of its forks (`ATTR_FILE_TOTALSIZE`),
+    /// and the target is described from the scan. `st_size` is the data fork
+    /// alone, so a file with a resource fork read as "its size changed" on
+    /// every attempt: it could never be moved to the Trash, by this route or
+    /// by a sync step, and the user was told to look again at a file nothing
+    /// had touched.
+    func testAFileWithAResourceForkCanBeTrashed() throws {
+        let forked = root.appendingPathComponent("forked.txt")
+        try Data(repeating: 1, count: 17).write(to: forked)
+        let fork = [UInt8](repeating: 7, count: 300)
+        XCTAssertEqual(setxattr(forked.path, XATTR_RESOURCEFORK_NAME, fork, fork.count, 0, 0), 0)
+
+        let store = DiskScanner().scan(ScanOptions(rootPath: root.path)).store
+        let node = try XCTUnwrap(store.find(path: forked.path))
+        XCTAssertEqual(store.totalLogical[Int(node)], 317, "the scan counts both forks")
+
+        // Described exactly as `AppModel.performTrash` describes it.
+        let (done, failures) = try FileActions.moveToTrash([
+            FileActions.Target(url: store.url(node), node: node,
+                               bytes: store.totalPhysical[Int(node)], isFolder: false,
+                               length: store.totalLogical[Int(node)],
+                               modified: store.mtime[Int(node)])])
+        for item in done { if let url = item.trashURL { trashed.append(url) } }
+        XCTAssertEqual(failures.map(\.errorDescription), [], "a file nothing touched was refused")
+        XCTAssertFalse(fm.fileExists(atPath: forked.path))
+    }
+
     /// Undo reports what it restored, and the caller counts a success per item
     /// that did not throw. So a restore that quietly does nothing is a restore
     /// that gets counted — "restored 12 items" with twelve items still in the
