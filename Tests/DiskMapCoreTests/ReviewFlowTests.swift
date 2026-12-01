@@ -395,6 +395,28 @@ final class ReviewFlowTests: XCTestCase {
                       "a file rewritten after the list was shown went to the Trash")
     }
 
+    /// A folder and a file inside it, both ticked: the plan takes the folder
+    /// and the file goes with it. Only the folder's own tick was cleared, so
+    /// the file's stayed, and the count under the list went on announcing
+    /// bytes that were already in the Trash.
+    func testTicksInsideATrashedFolderGoWithIt() throws {
+        try write("old/inside.bin", 400_000)
+        try write("old/other.bin", 100_000)
+        let model = ready()
+        model.toggleChecked(try node(model, "old"))
+        model.toggleChecked(try node(model, "old/inside.bin"))
+        model.requestBulkTrash()
+        XCTAssertEqual(model.reviewPlan?.items.count, 1)
+
+        model.confirmBulkTrash()
+        for batch in model.undoStack {
+            for item in batch.items { if let at = item.trashURL { try? fm.removeItem(at: at) } }
+        }
+        XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent("old").path))
+        XCTAssertEqual(model.checked, [], "a tick inside the trashed folder stayed")
+        XCTAssertEqual(model.checkedBytes, 0)
+    }
+
     /// The same through the one-item sheet.
     func testAFileRewrittenWhileTheSheetIsUpIsNotTrashed() throws {
         try write("draft.bin", 400_000)

@@ -1729,8 +1729,9 @@ final class AppModel: ObservableObject {
     var checkedBytes: Int64 {
         guard let tree else { return 0 }
         return tree.withStore { store in
-            checked.reduce(0) { total, node in
-                guard node > 0, node < Int32(store.count) else { return total }
+            checked.reduce(0) { total, tick in
+                let node = store.current(tick)
+                guard node > 0, node < Int32(store.count), !store.isGone(node) else { return total }
                 return total + store.totalPhysical[Int(node)]
             }
         }
@@ -2337,6 +2338,16 @@ final class AppModel: ObservableObject {
                 if selection == item.node { select(nil) }
             }
             if !trashed.isEmpty {
+                // A tick inside a folder that just went went with it. Asked
+                // of the node a tick now stands for, since a relist may have
+                // renumbered it.
+                let gone = tree.withStore { store in
+                    checked.filter { node in
+                        let now = store.current(node)
+                        return now > 0 && now < Int32(store.count) && store.isGone(now)
+                    }
+                }
+                checked.subtract(gone)
                 reports.forget(Set(trashed.map(\.node)))
                 undoStack.append(TrashBatch(items: trashed))
                 Telemetry.record("action.trash", [
