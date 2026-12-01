@@ -387,6 +387,10 @@ public final class LiveTree: @unchecked Sendable {
     /// name. Guarded by `lock`: relists add to it from the apply queue, and
     /// `refresh` and `markRemoved` add to it from the main thread.
     private var unresolvedInodes = Set<InodeRef>()
+    /// How many inodes the resolve has been asked about, ever. A count for
+    /// the tests: what costs a flush is how often this moves, and nothing
+    /// else shows it. Guarded by `lock`.
+    private(set) var inodesResolved = 0
 
     /// The one pass that needs the inode column. For every inode the batch
     /// met without a keeper it could name, every live node holding that
@@ -409,6 +413,7 @@ public final class LiveTree: @unchecked Sendable {
         let wanted = unresolvedInodes
         unresolvedInodes.removeAll()
         guard !wanted.isEmpty else { lock.unlock(); return false }
+        inodesResolved += wanted.count
         let span = Telemetry.begin("live.resolve")
         let t0 = DispatchTime.now().uptimeNanoseconds
         let candidates = linkCandidates(of: Set(wanted.map(\.id)))
@@ -651,9 +656,25 @@ public final class LiveTree: @unchecked Sendable {
             // and the report cache keyed on it keeps answering for where the
             // link used to point — including "these two folders are copies".
             var touched = false
-            for e in entries {
-                let c = existing[e.name]!
+            for listed in entries {
+                let c = existing[listed.name]!
                 guard !store.isDirectory(c) else { continue }
+                var e = listed
+                // A link the tree has already settled, listed again as it was:
+                // the same inode at the same length and date. Which name keeps
+                // its bytes cannot have moved — a link made or removed anywhere
+                // in the tree puts the inode in question from that folder's own
+                // listing — so it keeps its flag and its zero instead of being
+                // counted whole and handed to the resolve to zero again. Every
+                // relist of a folder of links put each one in question, and on
+                // a whole disk the resolve walks the inode column and lstats
+                // every candidate: tens of seconds a flush, every flush.
+                let settled = e.isMultiLinkFile && store.fileID[Int(c)] == e.fileID
+                    && store.totalLogical[Int(c)] == e.logical && store.mtime[Int(c)] == e.mtime
+                if settled, store.flagSet(c).contains(.hardlinkDuplicate) {
+                    e.flags.insert(.hardlinkDuplicate)
+                    e.physical = 0
+                }
                 delta += e.logical - store.totalLogical[Int(c)]
                 deltaPhysical += e.physical - store.totalPhysical[Int(c)]
                 if store.mtime[Int(c)] != e.mtime
@@ -663,7 +684,7 @@ public final class LiveTree: @unchecked Sendable {
                 store.totalPhysical[Int(c)] = e.physical
                 store.mtime[Int(c)] = e.mtime
                 store.flags[Int(c)] = e.flags.rawValue
-                noteMultiLink(e, at: c, device: device)
+                if !settled { noteMultiLink(e, at: c, device: device) }
                 // A name that was a link and is now a different file leaves
                 // its old inode a name short; recompute that one too.
                 if wasInode != 0, wasInode != e.fileID {
@@ -950,6 +971,11 @@ public final class LiveTree: @unchecked Sendable {
                 queue.append(contentsOf: store.children(n)); continue
             }
             guard store.fileID[Int(n)] != 0, !store.flagSet(n).contains(.symlink) else { continue }
+            // An extra link held none of the bytes, so losing it moves none:
+            // the keeper elsewhere still counts them. If the keeper goes in
+            // the same batch, its own removal asks. A deleted folder of links
+            // into a package cache used to put every one in question.
+            if store.flagSet(n).contains(.hardlinkDuplicate) { continue }
             unresolvedInodes.insert(InodeRef(device: device(of: n), id: store.fileID[Int(n)]))
         }
     }

@@ -568,6 +568,9 @@ func cmdLinkCost(_ path: String, _ links: Int) {
     let sources = lab.appendingPathComponent("src")
     try? fm.createDirectory(at: sources, withIntermediateDirectories: true)
     for i in 0..<links { try? Data(count: 100).write(to: sources.appendingPathComponent("\(i)")) }
+    // A file of its own among the sources: resizing it relists a folder whose
+    // every other entry is a link the tree has already settled.
+    try? Data(count: 100).write(to: sources.appendingPathComponent("resized"))
     try? Data(count: 100).write(to: lab.appendingPathComponent("plain"))
     let runs = 3
     for run in 0..<runs {
@@ -626,6 +629,8 @@ func cmdLinkCost(_ path: String, _ links: Int) {
             made.append(l)
         }
         timed("\(links) hard links made at once", made)
+        try? Data(count: 300 + run).write(to: sources.appendingPathComponent("resized"))
+        timed("a file resized beside \(links) links", [sources.appendingPathComponent("resized")])
     }
 }
 

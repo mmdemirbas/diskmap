@@ -541,6 +541,59 @@ extension LiveUpdateTests {
     /// walks need not agree, so the check is on what does not depend on it:
     /// the same files, the same logical size on every one of them, and the
     /// same physical total at the root.
+    /// A folder of links the tree has already settled, relisted because one
+    /// other file in it changed size, asks nothing about the links again; and
+    /// an extra link that goes takes no bytes with it, so its going asks
+    /// nothing either. Both used to send every link to the resolve, which on
+    /// a whole disk walks the inode column and lstats each candidate.
+    func testSettledLinksAreNotAskedAboutAgain() throws {
+        try write("data/a.bin", 30_000)
+        try write("data/b.bin", 20_000)
+        try write("data/plain.bin", 1_000)
+        try write("links/plain.bin", 1_000)
+        for name in ["a.bin", "b.bin"] {
+            try fm.linkItem(at: root.appendingPathComponent("data/\(name)"),
+                            to: root.appendingPathComponent("links/\(name)"))
+        }
+        let tree = self.tree()
+        func agree(_ why: String) {
+            var oracle = ScanOptions(rootPath: root.path); oracle.threadCount = 2
+            let fresh = reachable(DiskScanner().scan(oracle).store)
+            let live = tree.withStore { reachable($0) }
+            XCTAssertEqual(Set(live.keys), Set(fresh.keys), why)
+            for (k, e) in live { XCTAssertEqual(e.logical, fresh[k]?.logical, "\(why): \(k)") }
+            XCTAssertEqual(live[root.path]?.physical, fresh[root.path]?.physical, "\(why): the bytes on disk")
+        }
+        let asked = tree.withStore { _ in tree.inodesResolved }
+
+        for folder in ["links", "data"] {
+            try write("\(folder)/plain.bin", 2_000 + folder.count)
+            tree.flushNow(events: [RawPath(root.appendingPathComponent("\(folder)/plain.bin").path)])
+            agree("after a file beside the links in \(folder) changed size")
+        }
+        XCTAssertEqual(tree.withStore { _ in tree.inodesResolved }, asked,
+                       "links nothing had touched were sent to the resolve")
+
+        // A third name for a.bin, in a folder of its own, made after the scan:
+        // the keeper keeps the bytes, so this name is an extra. Then the
+        // folder goes, and the keeper still holds them.
+        try fm.createDirectory(at: root.appendingPathComponent("solo"), withIntermediateDirectories: true)
+        try fm.linkItem(at: root.appendingPathComponent("data/a.bin"),
+                        to: root.appendingPathComponent("solo/a.bin"))
+        tree.flushNow(events: [RawPath(root.appendingPathComponent("solo").path)])
+        agree("after a third name appeared")
+        XCTAssertTrue(try XCTUnwrap(tree.withStore { store in
+            store.find(path: root.appendingPathComponent("solo/a.bin").path).map(store.flagSet)
+        }).contains(.hardlinkDuplicate))
+        let before = tree.withStore { _ in tree.inodesResolved }
+
+        try fm.removeItem(at: root.appendingPathComponent("solo"))
+        tree.flushNow(events: [RawPath(root.appendingPathComponent("solo").path)])
+        agree("after the folder holding an extra link went")
+        XCTAssertEqual(tree.withStore { _ in tree.inodesResolved }, before,
+                       "an extra link's going sent its inode to the resolve")
+    }
+
     func testARelistDoesNotCountAHardLinkTwice() throws {
         try write("data/big.bin", 50_000)
         try write("data/other.bin", 1_000)
