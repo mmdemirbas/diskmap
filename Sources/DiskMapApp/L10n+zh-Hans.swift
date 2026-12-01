@@ -46,6 +46,10 @@ extension L10n {
         .compressedMark: "由文件系统压缩存储",
         .unreadableMark: "无法读取",
         .noExtraDetails: "没有关于此文件的更多信息",
+        .expandAll: "全部展开",
+        .collapseAll: "全部折叠",
+        .tipExpandAll: "一次展开所有匹配项，连同其副本和内容校验。再按一次则全部收起。",
+        .tipShowMoreSuggested: "把接下来最大的项目加入此建议。在你打开审阅之前，不会勾选任何项目。",
         .notIndexed: "不在聚焦索引中",
         .notIndexedHelp:
             "尺寸、时长和拍摄日期来自聚焦。此宗卷或此文件夹未编入索引，所以并不是没有信息，而是无从读取。",

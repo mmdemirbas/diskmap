@@ -807,6 +807,7 @@ final class L10n: ObservableObject {
         case closePane, addPane, dragToRearrange
         case reportProblem, suggestIdea, askQuestion, reportTitle, reportIntro, reportWhatLabel, reportWhatPlaceholder, reportContents, reportOpenIssue, reportOpenIssueTip, reportEmail, reportEmailTip, reportSave, reportCopy, reportCopied, reportOnClipboard, crashBannerTitle, crashBannerBody, crashSendReport, crashNotNow
         case noExtraDetails, notIndexed, notIndexedHelp
+        case expandAll, collapseAll, tipExpandAll, tipShowMoreSuggested
         case anyContent, largePictures, longRecordings, screenshots, olderThanFiveYears
         case filterByContent, askingTheIndex, indexHasNothingHere
         case needsAScan, chooseWhatToScan, copiesSubtitle
@@ -952,6 +953,10 @@ final class L10n: ObservableObject {
                           "Dosya sistemi tarafından sıkıştırılmış olarak saklanıyor"),
         .unreadableMark: ("Could not be read", "Okunamadı"),
         .noExtraDetails: ("Nothing further about this file", "Bu dosya hakkında başka bilgi yok"),
+        .expandAll: ("Expand all", "Tümünü aç"),
+        .collapseAll: ("Collapse all", "Tümünü kapat"),
+        .tipExpandAll: ("Opens every match at once, with its copies and the content check. Pressed again, closes them all.", "Bütün eşleşmeleri kopyaları ve içerik denetimiyle birlikte bir kerede açar. Yeniden basınca hepsini kapatır."),
+        .tipShowMoreSuggested: ("Adds the next largest items to this suggestion. Nothing is ticked until you open the review.", "Bu öneriye sıradaki en büyük öğeleri ekler. İncelemeyi açana kadar hiçbir şey işaretlenmez."),
         .notIndexed: ("Not in Spotlight's index", "Spotlight dizininde yok"),
         .notIndexedHelp: ("Dimensions, length and capture dates come from Spotlight. This volume, or this folder, is not indexed — so there is nothing to read rather than nothing to say.",
                           "Boyut, süre ve çekim tarihi Spotlight'tan gelir. Bu birim ya da bu klasör dizine alınmamış; yani söylenecek bir şey yok değil, okunacak bir şey yok."),

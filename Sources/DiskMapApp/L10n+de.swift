@@ -46,6 +46,10 @@ extension L10n {
         .compressedMark: "Vom Dateisystem komprimiert gespeichert",
         .unreadableMark: "Nicht lesbar",
         .noExtraDetails: "Keine weiteren Angaben zu dieser Datei",
+        .expandAll: "Alle aufklappen",
+        .collapseAll: "Alle zuklappen",
+        .tipExpandAll: "Öffnet alle Treffer auf einmal, mit ihren Kopien und der Inhaltsprüfung. Ein zweiter Klick schließt sie alle wieder.",
+        .tipShowMoreSuggested: "Fügt diesem Vorschlag die nächstgrößeren Objekte hinzu. Markiert wird erst, wenn Sie die Prüfung öffnen.",
         .notIndexed: "Nicht im Spotlight-Index",
         .notIndexedHelp:
             "Abmessungen, Dauer und Aufnahmedaten stammen von Spotlight. Dieses Volume oder dieser Ordner ist nicht indiziert – es gibt also nichts zu lesen, nicht nichts zu sagen.",

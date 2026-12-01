@@ -179,6 +179,18 @@ final class ReportsModule: ObservableObject {
             + duplicates.map { $0.copies.map(\.id) }
     }
 
+    /// Whether every listed match is open. False for an empty list, so the
+    /// control offers to open rather than to close nothing.
+    var allMatchesOpen: Bool {
+        let ids = folderMatches.map(\.id) + duplicates.map(\.id)
+        return !ids.isEmpty && ids.allSatisfy(openMatches.contains)
+    }
+
+    /// Opens every listed match, or closes every one.
+    func setAllMatchesOpen(_ open: Bool) {
+        openMatches = open ? Set(folderMatches.map(\.id) + duplicates.map(\.id)) : []
+    }
+
     /// Dropped when the tree underneath is replaced.
     ///
     /// Every row here is a set of node ids, and node ids mean nothing across

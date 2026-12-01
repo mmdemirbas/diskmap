@@ -46,6 +46,10 @@ extension L10n {
         .compressedMark: "ファイルシステムが圧縮して保存しています",
         .unreadableMark: "読み取れませんでした",
         .noExtraDetails: "このファイルについてこれ以上の情報はありません",
+        .expandAll: "すべて展開",
+        .collapseAll: "すべて折りたたむ",
+        .tipExpandAll: "すべての一致を、コピーと内容の確認ごと一度に開きます。もう一度押すとすべて閉じます。",
+        .tipShowMoreSuggested: "この提案に、次に大きい項目を追加します。確認画面を開くまで何もチェックされません。",
         .notIndexed: "Spotlightのインデックスにありません",
         .notIndexedHelp:
             "寸法、長さ、撮影日はSpotlightから取得します。このボリュームまたはこのフォルダはインデックスに登録されていません。伝えることがないのではなく、読み取れるものがないということです。",

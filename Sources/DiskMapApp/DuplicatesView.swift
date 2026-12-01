@@ -52,6 +52,14 @@ struct DuplicatesView: View {
                 // row of the list, a long scroll below whatever was being read.
                 Text("\(shortBytes(model.copiesReclaimable)) \(loc[.reclaimable])")
                     .font(.system(size: 10, weight: .medium)).fixedSize()
+                // Every match open or every match closed, in one press. Opening
+                // forty matches one row at a time was forty clicks.
+                Button(model.allMatchesOpen ? loc[.collapseAll] : loc[.expandAll]) {
+                    model.setAllMatchesOpen(!model.allMatchesOpen)
+                }
+                .controlSize(.small).buttonStyle(.borderless)
+                .tip(model.allMatchesOpen ? loc[.collapseAll] : loc[.expandAll], loc[.tipExpandAll],
+                     effect: .safe(loc[.tipOnlyView]))
                 // The way out of ticking a long list one path at a time: every
                 // extra ticked, and the review opened, where a whole folder can
                 // be decided at once.

@@ -46,6 +46,10 @@ extension L10n {
         .compressedMark: "Stocké compressé par le système de fichiers",
         .unreadableMark: "Lecture impossible",
         .noExtraDetails: "Rien de plus sur ce fichier",
+        .expandAll: "Tout déplier",
+        .collapseAll: "Tout replier",
+        .tipExpandAll: "Ouvre toutes les correspondances d’un coup, avec leurs copies et la vérification du contenu. Un second clic les referme toutes.",
+        .tipShowMoreSuggested: "Ajoute à cette suggestion les éléments suivants, du plus grand au plus petit. Rien n’est coché avant que vous n’ouvriez l’examen.",
         .notIndexed: "Absent de l’index Spotlight",
         .notIndexedHelp:
             "Les dimensions, la durée et les dates de prise de vue viennent de Spotlight. Ce volume, ou ce dossier, n’est pas indexé : il n’y a donc rien à lire, et non rien à dire.",

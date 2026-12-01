@@ -879,6 +879,10 @@ final class AppModel: ObservableObject {
     }
     var copiesReclaimable: Int64 { reports.reclaimable }
 
+    /// Every match open, or every one closed: the Copies header control.
+    var allMatchesOpen: Bool { reports.allMatchesOpen }
+    func setAllMatchesOpen(_ open: Bool) { reports.setAllMatchesOpen(open) }
+
     /// Offscreen rendering has no async phase, so layout must run inline.
     var renderMode = false
 
