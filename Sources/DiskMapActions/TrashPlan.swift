@@ -216,9 +216,23 @@ public enum TrashPlanner {
             return .failure(.noTrashOnVolume(volume))
         }
 
+        // A file with several names is freed only when every name goes. The
+        // scan gave its bytes to one of them; trashing that one alone frees
+        // nothing while another name still holds them.
+        struct Inode: Hashable { let device: Int32; let id: UInt64 }
+        var names: [Inode: (links: Int, going: [Int32])] = [:]
+        for item in keep where !store.isDirectory(item.node) {
+            var info = stat()
+            guard store.pathBytes(item.node).withCString({ lstat($0, &info) }) == 0,
+                  info.st_nlink > 1, (info.st_mode & S_IFMT) == S_IFREG else { continue }
+            let key = Inode(device: info.st_dev, id: UInt64(info.st_ino))
+            names[key, default: (Int(info.st_nlink), [])].going.append(item.node)
+        }
+        let freesNothing = Set(names.values.filter { $0.going.count < $0.links }.flatMap(\.going))
+
         for item in keep {
             let isDir = store.isDirectory(item.node)
-            let bytes = store.totalPhysical[Int(item.node)]
+            let bytes = freesNothing.contains(item.node) ? 0 : store.totalPhysical[Int(item.node)]
             plan.items.append(TrashCandidate(
                 node: item.node, path: item.path, name: store.name(item.node),
                 bytes: bytes, isDirectory: isDir,

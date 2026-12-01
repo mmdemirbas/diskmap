@@ -160,6 +160,24 @@ final class TrashPlanTests: XCTestCase {
         XCTAssertTrue(TrashPlanner.review(store: store, selected: [inside]).isEmpty)
     }
 
+    /// Two names for one file. The scan gives the bytes to the first name it
+    /// meets, so trashing that name was planned — and announced afterwards —
+    /// as freeing the whole file, while the other name keeps every byte on
+    /// the disk. Trashing both names is what frees it.
+    func testTrashingOneNameOfAHardLinkedFileFreesNothing() throws {
+        try write("a/movie.bin", 400_000)
+        try fm.createDirectory(at: root.appendingPathComponent("b"), withIntermediateDirectories: true)
+        try fm.linkItem(at: root.appendingPathComponent("a/movie.bin"),
+                        to: root.appendingPathComponent("b/movie.bin"))
+        scan()
+        let names = [try node("a/movie.bin"), try node("b/movie.bin")]
+        let keeper = try XCTUnwrap(names.first { store.totalPhysical[Int($0)] > 0 })
+
+        XCTAssertEqual(try success(plan([keeper])).bytes, 0,
+                       "one name of a file with two was planned as freeing the file")
+        XCTAssertGreaterThan(try success(plan(names)).bytes, 0)
+    }
+
     /// A group whose members are already gone cannot be protected by keeping
     /// one of them, and must not be silently ignored either.
     func testAGroupWithNoLivingMemberIsRefused() throws {
