@@ -21,13 +21,18 @@ public struct TrashedItem: Sendable, Identifiable {
 }
 
 public enum FileActionError: LocalizedError {
-    case failed(url: URL, underlying: String)
+    /// `cause` is the failure without any name in it, for the metrics record:
+    /// `underlying` is for the person and may name the file.
+    case failed(url: URL, underlying: String, cause: String = "")
+    public var cause: String {
+        switch self { case .failed(_, _, let cause): cause }
+    }
     public var errorDescription: String? {
         switch self {
         // The name from the URL's bytes, shown the way every other view
         // shows it: `lastPathComponent` hands back percent escapes for a
         // name that is not UTF-8.
-        case .failed(let url, let msg):
+        case .failed(let url, let msg, _):
             "Could not move \(String(decoding: RawPath(url: url).lastComponent, as: UTF8.self)) to Trash: \(msg)"
         }
     }
@@ -119,7 +124,7 @@ public enum FileActions {
             // to look at the same file the move will.
             if let changed = changedSincePlanning(RawPath(url: item.url), isFolder: item.isFolder,
                                                   bytes: item.length, modified: item.modified) {
-                failures.append(.failed(url: item.url, underlying: changed))
+                failures.append(.failed(url: item.url, underlying: changed, cause: "changed since planning"))
                 continue
             }
             var resulting: NSURL?
@@ -130,7 +135,8 @@ public enum FileActions {
                                            bytesFreed: item.bytes, node: item.node))
             } catch {
                 failures.append(.failed(url: item.url,
-                                        underlying: reason(error, name: RawPath(url: item.url).lastComponent)))
+                                        underlying: reason(error, name: RawPath(url: item.url).lastComponent),
+                                        cause: Telemetry.cause(error)))
             }
         }
         return (trashed, failures)
@@ -181,7 +187,8 @@ public enum FileActions {
     public static func restore(_ item: TrashedItem) throws {
         guard let from = item.trashURL else {
             throw FileActionError.failed(url: item.originalURL,
-                                         underlying: "the Trash did not say where it put this")
+                                         underlying: "the Trash did not say where it put this",
+                                         cause: "no location in the Trash")
         }
         try FileManager.default.moveItem(at: from, to: item.originalURL)
     }

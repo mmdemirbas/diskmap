@@ -1781,7 +1781,7 @@ final class AppModel: ObservableObject {
         do {
             try work()
         } catch {
-            Telemetry.problem("snapshot.read", error.localizedDescription)
+            Telemetry.problem("snapshot.read", Telemetry.cause(error))
             toast = L10n.shared[.snapshotUnreadable]
         }
     }
@@ -2340,7 +2340,7 @@ final class AppModel: ObservableObject {
                 ])
             }
             if let first = failures.first {
-                Telemetry.problem("trash", first.errorDescription ?? "unknown",
+                Telemetry.problem("trash", first.cause,
                                   ["failed": .int(Int64(failures.count))])
                 toast = failures.count == 1
                     ? (first.errorDescription ?? "")
@@ -2357,7 +2357,7 @@ final class AppModel: ObservableObject {
             // tickable. `refreshLiveViews` asks each tool whether it is open.
             refreshLiveViews()
         } catch {
-            Telemetry.problem("trash", error.localizedDescription)
+            Telemetry.problem("trash", Telemetry.cause(error))
             toast = error.localizedDescription
         }
     }
@@ -2367,11 +2367,13 @@ final class AppModel: ObservableObject {
         guard let batch = undoStack.popLast() else { return }
         var restored = 0
         var lastFailure: String?
+        var lastCause = ""
         var stillInTheTrash: [TrashedItem] = []
         for item in batch.items {
             do { try FileActions.restore(item); restored += 1 }
             catch {
                 lastFailure = error.localizedDescription
+                lastCause = (error as? FileActionError)?.cause ?? Telemetry.cause(error)
                 stillInTheTrash.append(item)
             }
         }
@@ -2388,7 +2390,7 @@ final class AppModel: ObservableObject {
         for parent in parents { tree?.refresh(directory: parent) }
 
         if let lastFailure, restored < batch.items.count {
-            Telemetry.problem("undo", lastFailure,
+            Telemetry.problem("undo", lastCause,
                               ["restored": .int(Int64(restored)),
                                "of": .int(Int64(batch.items.count))])
             toast = restored == 0

@@ -43,7 +43,7 @@ final class ChangesModule: ObservableObject {
                 do {
                     try store.write(digest)
                 } catch {
-                    Telemetry.problem("snapshot", error.localizedDescription)
+                    Telemetry.problem("snapshot", Telemetry.cause(error))
                 }
             }.value
             Telemetry.record("snapshot.write", ["folders": .int(Int64(digest.folders.count))])
@@ -75,7 +75,7 @@ final class ChangesModule: ObservableObject {
             do {
                 try self.compare(with: entry, tree: live)
             } catch {
-                Telemetry.problem("snapshot.refresh", error.localizedDescription)
+                Telemetry.problem("snapshot.refresh", Telemetry.cause(error))
             }
         }
     }

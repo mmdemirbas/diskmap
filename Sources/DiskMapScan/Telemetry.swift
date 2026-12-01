@@ -138,6 +138,19 @@ public enum Telemetry {
         record("problem." + event, all)
     }
 
+    /// What went wrong, without the words the system wrapped it in: those
+    /// name the file ("“payslip.pdf” couldn’t be moved…"), and a record must
+    /// never hold a name. The error's domain and code, and its underlying
+    /// error's, which is what a pattern across many failures is read from.
+    public static func cause(_ error: Error) -> String {
+        let ns = error as NSError
+        var out = "\(ns.domain) \(ns.code)"
+        if let under = ns.userInfo[NSUnderlyingErrorKey] as? NSError {
+            out += " < \(under.domain) \(under.code)"
+        }
+        return out
+    }
+
     // MARK: - Process facts worth stamping on a record
 
     /// Memory the process is actually charged for, which is the number that
