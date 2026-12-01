@@ -746,4 +746,23 @@ final class ReviewFlowTests: XCTestCase {
         XCTAssertGreaterThan(rows, total, "the fixture has no nested match, so this proves nothing")
         XCTAssertEqual(total, expected, "one whole copy of the pair and the third copy of the set")
     }
+
+    // MARK: - A content check's fingerprint
+
+    /// A copy inside a folder that has gone to the Trash is gone too, though
+    /// only the folder carries the mark. The fingerprint a content check is
+    /// kept by counted it as still there.
+    func testAFileInsideARemovedFolderChangesTheFingerprint() throws {
+        try write("box/copy.bin", 300_000)
+        let model = ready()
+        let tree = try XCTUnwrap(model.tree)
+        let file = try node(model, "box/copy.bin"), box = try node(model, "box")
+        let before = tree.withStore { ReportsModule.fingerprint($0, [file]) }
+
+        tree.markRemoved(box)
+
+        let after = tree.withStore { ReportsModule.fingerprint($0, [file]) }
+        XCTAssertNotEqual(before, after, "a file whose folder went to the Trash still counted as unchanged")
+    }
 }
+

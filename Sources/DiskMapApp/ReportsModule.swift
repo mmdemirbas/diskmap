@@ -385,7 +385,10 @@ final class ReportsModule: ObservableObject {
     nonisolated static func fingerprint(_ store: NodeStore, _ nodes: [Int32]) -> UInt64 {
         var sum: UInt64 = 0
         var count: UInt64 = 0
-        var stack = nodes
+        // A starting node inside a folder that went to the Trash is gone,
+        // though only the folder carries the mark. Below a live start, a
+        // node's own mark is enough: its parent was checked on the way down.
+        var stack = nodes.filter { $0 >= 0 && $0 < Int32(store.count) && !store.isGone($0) }
         while let node = stack.popLast() {
             guard node >= 0, node < Int32(store.count),
                   !store.flagSet(node).contains(.removed) else { continue }
