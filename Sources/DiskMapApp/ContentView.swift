@@ -41,9 +41,21 @@ private struct Sheets: ViewModifier {
 struct ContentView: View {
     @ObservedObject var model: AppModel
     @ObservedObject private var loc = L10n.shared
+    @ObservedObject private var feedback = FeedbackCenter.shared
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(spacing: 0) {
+            // Above everything, but only a strip: the app works as usual while
+            // it waits, and it never comes back for the same crash.
+            if feedback.pendingCrash != nil {
+                CrashBanner(send: {
+                    feedback.pendingCrash = nil
+                    feedback.prepare(model: model)
+                    openWindow(id: ReportView.windowID)
+                }, dismiss: { feedback.pendingCrash = nil })
+                Divider()
+            }
             ToolDockView(model: model)
             if !model.checked.isEmpty {
                 Divider()

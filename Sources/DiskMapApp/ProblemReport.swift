@@ -75,7 +75,7 @@ struct ProblemReport {
             "macOS: \(system.macOS)",
             "Model: \(system.model)",
             "Chip: \(system.chip) (\(system.architecture))",
-            "Memory: \(Self.bytes(Int64(clamping: system.memoryBytes)))",
+            "Memory: \(Self.memory(system.memoryBytes))",
         ])
         if let scan {
             let s = scan.stats
@@ -191,7 +191,7 @@ struct ProblemReport {
         let title = firstLine.count > 80 ? String(firstLine.prefix(79)) + "…" : firstLine
         let version = "\(system.appVersion) (build \(system.build))"
         let environment = "macOS \(system.macOS), \(system.model), \(system.chip), "
-            + Self.bytes(Int64(clamping: system.memoryBytes))
+            + Self.memory(system.memoryBytes)
 
         func url(what: String, logs: String) -> URL {
             Self.issueURL(["template": "bug.yml", "title": title, "what": what,
@@ -230,6 +230,11 @@ struct ProblemReport {
     var emailSubject: String { "Disk Map problem report (\(system.appVersion), build \(system.build))" }
 
     // MARK: - Formats
+
+    /// Memory the way About This Mac states it: binary gigabytes, whole.
+    static func memory(_ bytes: UInt64) -> String {
+        "\(Int((Double(bytes) / Double(1 << 30)).rounded())) GB"
+    }
 
     static func utc(_ date: Date) -> String {
         let f = ISO8601DateFormatter()

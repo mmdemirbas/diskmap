@@ -40,7 +40,17 @@ struct DiskMapApp: App {
             SettingsCommands()
             ToolCommands()
             ScanCommands()
+            HelpCommands()
         }
+
+        // A window of its own rather than a sheet: it can stay open beside the
+        // window being reported on while the steps are retraced, and it opens
+        // from the Help menu with no window at all.
+        Window(L10n.shared[.reportTitle], id: ReportView.windowID) {
+            ReportView()
+        }
+        .defaultSize(width: 720, height: 780)
+        .windowResizability(.contentMinSize)
     }
 }
 
@@ -63,6 +73,8 @@ private struct SessionWindow: View {
                 ServicesProvider.shared.use(model)
                 NSApplication.shared.servicesProvider = ServicesProvider.shared
                 NSUpdateDynamicServices()
+                // Once per process; finds out whether the last run crashed.
+                FeedbackCenter.shared.startWatching()
                 Telemetry.record("app.launch", [
                     "os": .text(ProcessInfo.processInfo.operatingSystemVersionString),
                     "cores": .int(Int64(ProcessInfo.processInfo.activeProcessorCount)),
@@ -114,6 +126,25 @@ private struct SettingsCommands: Commands {
                     Text(l == .system ? loc[.appearanceSystem] : l.nativeName).tag(l)
                 }
             }
+        }
+    }
+}
+
+/// Feedback, where a Mac app keeps it. Each item hands something to the
+/// browser or opens the report window; none of them sends anything itself.
+private struct HelpCommands: Commands {
+    @FocusedValue(\.appModel) private var model
+    @Environment(\.openWindow) private var openWindow
+    @ObservedObject private var loc = L10n.shared
+
+    var body: some Commands {
+        CommandGroup(replacing: .help) {
+            Button(loc[.reportProblem]) {
+                FeedbackCenter.shared.prepare(model: model)
+                openWindow(id: ReportView.windowID)
+            }
+            Button(loc[.suggestIdea]) { NSWorkspace.shared.open(ProblemReport.ideaURL) }
+            Button(loc[.askQuestion]) { NSWorkspace.shared.open(ProblemReport.discussionsURL) }
             Divider()
             // The app measures itself; this is where those measurements land.
             // Local file, never sent anywhere.

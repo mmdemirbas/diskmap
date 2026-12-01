@@ -10,7 +10,7 @@ final class ProblemReportTests: XCTestCase {
 
     private let system = ProblemReport.System(
         appVersion: "0.1.0", build: "7", macOS: "15.6.0 (24G84)", model: "Mac14,2",
-        chip: "Apple M2", memoryBytes: 16_000_000_000, architecture: "arm64",
+        chip: "Apple M2", memoryBytes: 17_179_869_184, architecture: "arm64",
         language: "English (en)", fullDiskAccess: false)
 
     private func record(_ event: String, _ fields: [String: MetricValue]) -> Telemetry.Record {
@@ -91,7 +91,7 @@ final class ProblemReportTests: XCTestCase {
         let text = report("Window froze", scan: ProblemReport.Scan(roots: 1, stats: stats),
                           history: history).text
         for expected in ["Version: 0.1.0 (build 7)", "macOS: 15.6.0 (24G84)", "Model: Mac14,2",
-                         "Chip: Apple M2 (arm64)", "Memory: 16.0 GB", "Language: English (en)",
+                         "Chip: Apple M2 (arm64)", "Memory: 16 GB", "Language: English (en)",
                          "Full Disk Access: not granted", "Unreadable folders: 4",
                          "Folders not scanned (stopped early): 2", "Cloned files: 9",
                          "Extra hard links: 3", "Duration: 2.5 s", "Window froze",

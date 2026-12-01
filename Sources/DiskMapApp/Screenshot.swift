@@ -170,6 +170,21 @@ enum OffscreenRenderer {
             .frame(width: width, height: height, alignment: .topLeading)
             .background(Color(nsColor: .controlBackgroundColor))
             .environment(\.colorScheme, scheme))
+        } else if env["DISKMAP_SHEET"] == "report" {
+            // The report window, filled from this scan. The metrics file is
+            // not read: a render must not depend on, or show, whoever's
+            // history happens to be on the machine.
+            let feedback = FeedbackCenter.shared
+            feedback.prepare(model: model, history: [])
+            feedback.description = env["DISKMAP_REPORT_TEXT"] ?? ""
+            if env["DISKMAP_REPORT_CRASH"] != nil { feedback.crash = sampleCrash }
+            if let note = env["DISKMAP_REPORT_NOTICE"] { feedback.notice = note }
+            // The window renderer draws a real scroll view, and the editor
+            // only draws there; the plain renderer gets the clipped column.
+            view = AnyView(ReportView(renderMode: env["DISKMAP_RENDER_WINDOW"] == nil,
+                                      supportEmail: env["DISKMAP_REPORT_EMAIL"])
+                .environment(\.colorScheme, scheme)
+                .frame(width: width, height: height))
         } else if env["DISKMAP_SHEET"] == "reconciliation", let v = model.targetedVolumes.first {
             // The one screen whose whole job is to be understood at a glance,
             // and the one that cannot be seen through the window it sits over.
@@ -255,6 +270,8 @@ enum OffscreenRenderer {
                     .frame(width: width, height: height))
             }
         } else {
+            // The banner shown on the launch after a crash, over the window.
+            if env["DISKMAP_CRASH_BANNER"] != nil { FeedbackCenter.shared.pendingCrash = sampleCrash }
             view = AnyView(ContentView(model: model)
                 .environment(\.colorScheme, scheme)
                 .frame(width: width, height: height))
@@ -283,6 +300,18 @@ enum OffscreenRenderer {
         FileHandle.standardError.write(Data("wrote \(parts[3]) (\(cg.width)x\(cg.height))\n".utf8))
         return true
     }
+
+    /// A made-up crash, so the screens that show one can be looked at without
+    /// crashing anything or reading the machine's own crash reports.
+    private static let sampleCrash = CrashWatch.Crash(
+        id: "DiskMap-2026-12-01-101010.ips", noticed: Date(), runStarted: nil,
+        reportFile: "DiskMap-2026-12-01-101010.ips",
+        details: ["The previous run did not quit normally.",
+                  "Crash report: DiskMap-2026-12-01-101010.ips",
+                  "Exception: EXC_BREAKPOINT, SIGTRAP",
+                  "Termination: SIGNAL, Trace/BPT trap: 5",
+                  "Crashed thread 0, queue com.apple.main-thread:",
+                  "  0  DiskMap  MapModule.relayout() + 44"])
 
     /// The same view, hosted in a real window that is never shown, and drawn by
     /// the view itself. AppKit controls come out as they look in the app rather
