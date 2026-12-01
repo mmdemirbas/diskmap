@@ -143,6 +143,23 @@ final class TrashPlanTests: XCTestCase {
         XCTAssertEqual(plan.items.count, 2)
     }
 
+    /// A tick inside a folder that has since gone to the Trash. The folder is
+    /// marked removed and what was inside it is not, so the planner, asking
+    /// each node only about itself, planned the tick with its old size: the
+    /// total counted bytes no longer on the disk, and the move failed.
+    func testAnItemInsideARemovedFolderIsAlreadyGone() throws {
+        try write("old/inside.bin", 40_000)
+        try write("other.bin", 40_000)
+        scan()
+        let inside = try node("old/inside.bin")
+        store.flags[Int(try node("old"))] |= NodeFlags.removed.rawValue
+
+        let plan = try success(plan([inside, try node("other.bin")]))
+        XCTAssertEqual(plan.items.map(\.name), ["other.bin"])
+        XCTAssertEqual(plan.alreadyGone, 1)
+        XCTAssertTrue(TrashPlanner.review(store: store, selected: [inside]).isEmpty)
+    }
+
     /// A group whose members are already gone cannot be protected by keeping
     /// one of them, and must not be silently ignored either.
     func testAGroupWithNoLivingMemberIsRefused() throws {

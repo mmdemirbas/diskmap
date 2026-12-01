@@ -109,10 +109,14 @@ public enum Find {
         let leaf = segments.last ?? needle.lowercased()
         let ancestors = segments.count > 1 ? Array(segments.dropLast()) : []
 
+        // The scans ask each row about itself; a row inside a folder that was
+        // removed is gone too. Asked per hit, which is a few thousand at most.
         var hits = scanStrict(store: store, leaf: leaf, ancestors: ancestors)
+            .filter { !store.isGone($0.node) }
 
         if hits.isEmpty, leaf.count >= shortestFuzzyNeedle {
             hits += scanFuzzy(store: store, leaf: leaf, ancestors: ancestors)
+                .filter { !store.isGone($0.node) }
         }
 
         // Best kind first; within a kind the tighter match; then biggest, since

@@ -117,4 +117,20 @@ final class FindTests: XCTestCase {
         XCTAssertFalse(pdf[0].isDirectory)
         XCTAssertEqual(pdf[0].logical, 900_000)
     }
+
+    /// Trashing a folder marks the folder removed and leaves what was inside
+    /// it as it was, which every walk from the root never reaches. Find reads
+    /// the store front to back instead, asked each node only about itself,
+    /// and so kept offering files that had gone to the Trash with their
+    /// folder: rows that lead nowhere, and whose Trash fails every time.
+    func testNothingInsideATrashedFolderIsFound() throws {
+        let live = LiveTree(result: DiskScanner().scan(ScanOptions(rootPath: root.path)))
+        let projects = try XCTUnwrap(live.withStore {
+            $0.find(path: self.root.appendingPathComponent("Projects").path)
+        })
+        live.markRemoved(projects)
+
+        let found = live.withStore { Find.search(store: $0, needle: "final").items }
+        XCTAssertEqual(names(found), [], "a file inside a trashed folder was found")
+    }
 }

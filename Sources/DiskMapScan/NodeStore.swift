@@ -345,6 +345,18 @@ public final class NodeStore {
     }
     public func isDirectory(_ id: Int32) -> Bool { flags[Int(id)] & NodeFlags.directory.rawValue != 0 }
 
+    /// Removed, or inside a folder that was. Removing a folder flags the folder
+    /// alone; what was in it keeps its row, unreachable from the root but still
+    /// there to anything that reads the store front to back or holds an id.
+    public func isGone(_ id: Int32) -> Bool {
+        var n = id
+        while n >= 0 {
+            if flags[Int(n)] & NodeFlags.removed.rawValue != 0 { return true }
+            n = parent[Int(n)]
+        }
+        return false
+    }
+
     public func children(_ id: Int32) -> Range<Int32> {
         let f = firstChild[Int(id)], c = childCount[Int(id)]
         return f < 0 || c == 0 ? 0..<0 : f..<(f + c)

@@ -150,7 +150,7 @@ public enum TrashPlanner {
         for node in selected.sorted() {
             guard node != 0 else { return .failure(.includesAScanRoot(store.path(0))) }
             guard node > 0, node < Int32(store.count) else { plan.alreadyGone += 1; continue }
-            guard !store.flagSet(node).contains(.removed) else { plan.alreadyGone += 1; continue }
+            guard !store.isGone(node) else { plan.alreadyGone += 1; continue }
             let path = store.path(node)
             if rootForms.contains(path) { return .failure(.includesAScanRoot(path)) }
             if macOSDependsOn(path) { return .failure(.macOSDependsOnIt(path)) }
@@ -191,8 +191,7 @@ public enum TrashPlanner {
         func survives(_ member: Int32) -> Bool {
             if let known = verdict[member] { return known }
             verdict[member] = false   // a cycle proves nothing
-            guard member > 0, member < Int32(store.count),
-                  !store.flagSet(member).contains(.removed) else { return false }
+            guard member > 0, member < Int32(store.count), !store.isGone(member) else { return false }
             let memberPath = store.path(member)
             if keep.contains(where: { RootSet.isInside(memberPath, $0.path) }) { return false }
             for taken in keep where RootSet.isInside(taken.path, memberPath) {
@@ -276,8 +275,7 @@ public enum TrashPlanner {
 
     private static func member(_ store: NodeStore, _ node: Int32,
                                _ syncRoots: SyncRoots) -> ReviewMember? {
-        guard node > 0, node < Int32(store.count),
-              !store.flagSet(node).contains(.removed) else { return nil }
+        guard node > 0, node < Int32(store.count), !store.isGone(node) else { return nil }
         let path = store.path(node)
         let isDir = store.isDirectory(node)
         return ReviewMember(node: node, path: path, name: store.name(node),
