@@ -46,9 +46,23 @@ final class LiveTreeFuzzTests: XCTestCase {
         }
     }
 
+    /// The same changes, with the tree compacted every few batches: the tree
+    /// a compaction leaves must still be the tree a scan would build, with
+    /// the same totals, and every id held across it must name the same file
+    /// it named before — or nothing, when its file is gone.
+    func testCompactingAsTheTreeChangesKeepsItEqualToAFreshScan() throws {
+        let seeds = UInt64(ProcessInfo.processInfo.environment["DISKMAP_FUZZ_SEEDS"] ?? "") ?? 8
+        for seed: UInt64 in 1...seeds {
+            try fm.removeItem(at: root)
+            try fm.createDirectory(at: root, withIntermediateDirectories: true)
+            counter = 0
+            try run(seed: 1_000 + seed, batches: 40, compactEvery: 5)
+        }
+    }
+
     // MARK: - One run
 
-    private func run(seed: UInt64, batches: Int) throws {
+    private func run(seed: UInt64, batches: Int, compactEvery: Int? = nil) throws {
         var rng = SplitMix64(seed: seed)
         var log: [String] = []
         // A starting shape with something at every depth.
@@ -85,7 +99,68 @@ final class LiveTreeFuzzTests: XCTestCase {
                 return
             }
             tree.withStore { assertWellFormed($0) }
+            // The dead-row count the threshold is judged on, against the
+            // rows a reader cannot reach.
+            let (rows, reached) = tree.withStore { ($0.count, reachable($0).count) }
+            XCTAssertEqual(tree.deadNodes, rows - reached,
+                           "seed \(seed), batch \(batch): dead rows miscounted\n\(log.suffix(6).joined(separator: "\n"))")
+            if let every = compactEvery, batch % every == every - 1 {
+                try compactAndCheck(tree, seed: seed, batch: batch, before: live)
+            }
         }
+    }
+
+    /// Compacts and checks what a compaction promises: the same tree, no
+    /// dead rows, and every old id mapped to the row of the same file.
+    private func compactAndCheck(_ tree: LiveTree, seed: UInt64, batch: Int,
+                                 before: [String: TreeEntry]) throws {
+        // Where every row pointed before: its own path for a live row, its
+        // successor's for a row a relist superseded.
+        let held: [(id: Int32, path: String?)] = tree.withStore { store in
+            let live = Set(reachableIDs(store))
+            return (0..<Int32(store.count)).map { id in
+                let now = store.current(id)
+                return (id, live.contains(now) ? store.path(now) : nil)
+            }
+        }
+        let epoch = tree.epoch
+        guard let done = tree.compactNow() else {
+            XCTAssertEqual(tree.deadNodes, 0, "seed \(seed), batch \(batch): dead rows and no compaction")
+            return
+        }
+        XCTAssertEqual(done.epoch, epoch + 1)
+        XCTAssertEqual(tree.epoch, epoch + 1)
+        XCTAssertEqual(tree.deadNodes, 0)
+        tree.withStore { store in
+            XCTAssertEqual(store.count, reachable(store).count, "seed \(seed), batch \(batch): dead rows survived")
+            assertWellFormed(store)
+            let diff = differences(reachable(store), before, labels: ("compacted", "before"))
+            XCTAssertTrue(diff.isEmpty, "seed \(seed), batch \(batch): compaction changed the tree\n\(diff.prefix(8).joined(separator: "\n"))")
+            for (id, path) in held {
+                let mapped = done.map(id)
+                switch (path, mapped) {
+                case (nil, nil): break
+                case let (p?, m?):
+                    if store.path(m) != p {
+                        XCTFail("seed \(seed), batch \(batch): id \(id) named \(p), now \(store.path(m))")
+                        return
+                    }
+                case let (p?, nil): XCTFail("seed \(seed), batch \(batch): id \(id) of \(p) was dropped"); return
+                case let (nil, m?): XCTFail("seed \(seed), batch \(batch): dead id \(id) now names \(store.path(m))"); return
+                }
+            }
+        }
+    }
+
+    private func reachableIDs(_ store: NodeStore) -> [Int32] {
+        var out: [Int32] = []
+        var stack: [Int32] = [0]
+        while let n = stack.popLast() {
+            guard !store.flagSet(n).contains(.removed) else { continue }
+            out.append(n)
+            stack.append(contentsOf: store.children(n))
+        }
+        return out
     }
 
     private func differencesIgnoringWhoKeepsTheBytes(_ live: [String: TreeEntry], _ scanned: [String: TreeEntry]) -> [String] {

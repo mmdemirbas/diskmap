@@ -224,6 +224,16 @@ public final class InodeSet: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         keeper[Key(device: device, id: id)] = node
     }
+
+    /// Every keeper moved to where a compaction put its node. An inode whose
+    /// keeper is gone stays in the table as -1: being in the table is what
+    /// says its bytes have been met, and a compaction does not change that.
+    func remap(_ table: [Int32]) {
+        lock.lock(); defer { lock.unlock() }
+        keeper = keeper.mapValues { node in
+            node >= 0 && Int(node) < table.count ? table[Int(node)] : -1
+        }
+    }
 }
 
 public final class DiskScanner {

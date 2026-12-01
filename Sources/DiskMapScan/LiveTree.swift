@@ -245,6 +245,14 @@ public final class LiveTree: @unchecked Sendable {
 
     private func flush() {
         lock.lock()
+        // A compaction is prepared against the tree as it is; applying a
+        // batch now would make it stale. The batch waits in `pending`, by
+        // path, and is flushed when the compaction is committed or dropped.
+        if compacting {
+            flushScheduled = false
+            lock.unlock()
+            return
+        }
         let dirs = pending
         pending.removeAll()
         flushScheduled = false
@@ -344,6 +352,12 @@ public final class LiveTree: @unchecked Sendable {
             lock.unlock()
             DispatchQueue.main.async { cb?() }
         }
+
+        lock.lock()
+        let due = !compacting && isCompactionDue
+        let ask = onCompactionDue
+        lock.unlock()
+        if due { ask?() }
     }
 
     /// The nearest directory at or above `dir` that the store holds and has
@@ -560,6 +574,7 @@ public final class LiveTree: @unchecked Sendable {
             && store.isDirectory(c) && !store.flagSet(c).contains(.symlink) {
             knownFolders.insert(store.nameBytes(of: c))
         }
+        let epochAtLookup = store.epoch
         lock.unlock()
 
         // Phase B: filesystem work, no lock held.
@@ -572,7 +587,7 @@ public final class LiveTree: @unchecked Sendable {
             // every total above it, and the next event on it finds no known
             // children and rescans the entire subtree from scratch.
             switch errno {
-            case ENOENT, ENOTDIR, ELOOP: return markVanished(node)
+            case ENOENT, ENOTDIR, ELOOP: return markVanished(node, epoch: epochAtLookup)
             default: return false
             }
         }
@@ -625,10 +640,13 @@ public final class LiveTree: @unchecked Sendable {
                                                        exclusionRoot: owningRoot(of: path))
         }
 
-        // Phase C: commit. Re-read the node, since the tree may have moved on.
+        // Phase C: commit. Re-read the node, since the tree may have moved on:
+        // removed, or inside a folder that was, in which case there is no
+        // tree left here to put a listing into — or renumbered by a
+        // compaction, in which case `node` names some other row now.
         lock.lock(); defer { lock.unlock() }
-        guard node < Int32(store.count), store.isDirectory(node),
-              !store.flagSet(node).contains(.removed) else { return false }
+        guard store.epoch == epochAtLookup, node < Int32(store.count),
+              store.isDirectory(node), isLive(node) else { return false }
 
         var existing: [[UInt8]: Int32] = [:]
         for c in store.children(node) where !store.flagSet(c).contains(.removed) {
@@ -744,6 +762,7 @@ public final class LiveTree: @unchecked Sendable {
             if isDir && !e.flags.contains(.symlink) {
                 if let old = existing[e.name], store.isDirectory(old) {
                     store.reattach(oldNode: old, to: newID)   // keep the subtree
+                    dead += 1                                  // its old row alone
                     // And keep the fact that nobody has looked inside it. The
                     // new row's flags come from the listing, which cannot know
                     // that; without this a folder a stopped scan never opened
@@ -775,6 +794,7 @@ public final class LiveTree: @unchecked Sendable {
 
         var gone: [Int32] = []
         for c in oldChildren where !reused.contains(c) {
+            if !store.flagSet(c).contains(.removed) { dead += liveRows(under: c) }
             store.flags[Int(c)] |= NodeFlags.removed.rawValue
             gone.append(c)
         }
@@ -792,6 +812,246 @@ public final class LiveTree: @unchecked Sendable {
         entriesSinceFlush += entries.count
         scannedSinceFlush += freshSubtrees.count
         return true
+    }
+
+    // MARK: - Compaction
+    //
+    // Why and how: docs/adr-2026-12-01-live-tree-compaction.md.
+
+    /// When a compaction is worth its pause: dead rows against live ones,
+    /// with a floor.
+    public struct CompactionPolicy: Sendable, Equatable {
+        /// Dead rows below which nothing happens, whatever the ratio says.
+        public var floor: Int
+        /// Dead rows per live row at which a compaction is due.
+        public var ratio: Double
+
+        public init(floor: Int, ratio: Double) {
+            self.floor = floor
+            self.ratio = ratio
+        }
+
+        /// Half the live tree, and never under a million rows. At half, the
+        /// store stays within 1.5 times the tree it describes, and copying
+        /// the live rows costs at most two copies per row it reclaims. Under
+        /// a million dead rows — 50 to 70 MB — the memory is not worth a
+        /// pause and a remap of everything the app holds.
+        public static let standard = CompactionPolicy(floor: 1_000_000, ratio: 0.5)
+
+        func isDue(dead: Int, live: Int) -> Bool {
+            dead > 0 && dead >= max(floor, Int((Double(live) * ratio).rounded(.up)))
+        }
+    }
+
+    /// Settable so the tests and `dmbench` can reach the threshold on a
+    /// fixture of a few hundred files. Guarded by `lock`.
+    public var compactionPolicy: CompactionPolicy {
+        get { lock.lock(); defer { lock.unlock() }; return _policy }
+        set { lock.lock(); _policy = newValue; lock.unlock() }
+    }
+    private var _policy = CompactionPolicy.standard
+
+    /// Rows that are in the columns and not in the tree: counted as they die,
+    /// so the threshold costs nothing to check. Guarded by `lock`.
+    private var dead = 0
+    public var deadNodes: Int { lock.lock(); defer { lock.unlock() }; return dead }
+
+    /// Which compaction the store is in. A node id belongs to one epoch.
+    public var epoch: Int { lock.lock(); defer { lock.unlock() }; return store.epoch }
+
+    public var compactionDue: Bool { lock.lock(); defer { lock.unlock() }; return isCompactionDue }
+
+    /// The caller holds the lock.
+    private var isCompactionDue: Bool { _policy.isDue(dead: dead, live: store.count - dead) }
+
+    /// Called on the apply queue after a flush, whenever a compaction is due
+    /// and none is under way. Whoever owns the node ids decides whether now
+    /// is a good moment; nothing happens unless it calls back. Must not call
+    /// `compactNow` on the queue it is called on.
+    public var onCompactionDue: (@Sendable () -> Void)?
+
+    /// True from the moment a compaction is being prepared until it is
+    /// committed or dropped. Flushes wait while it is. Guarded by `lock`.
+    private var compacting = false
+    /// `resumeScan` calls running. Guarded by `lock`.
+    private var resumesRunning = 0
+
+    /// How many rows a removal takes out of the tree: `node` and everything
+    /// under it not already removed. The caller holds the lock and has
+    /// checked that `node` is live.
+    private func liveRows(under node: Int32) -> Int {
+        var rows = 0
+        var stack = [node]
+        while let n = stack.popLast() {
+            rows += 1
+            for c in store.children(n) where !store.flagSet(c).contains(.removed) { stack.append(c) }
+        }
+        return rows
+    }
+
+    /// A compacted copy of the tree, made and not yet swapped in.
+    public final class PreparedCompaction: @unchecked Sendable {
+        fileprivate let store: NodeStore
+        fileprivate let remap: [Int32]
+        fileprivate let changesAtSnapshot: Int
+        fileprivate let epochAtSnapshot: Int
+        public let rowsBefore: Int
+        public let rowsAfter: Int
+        public let prepareSeconds: Double
+
+        fileprivate init(store: NodeStore, remap: [Int32], changesAtSnapshot: Int,
+                         epochAtSnapshot: Int, rowsBefore: Int, prepareSeconds: Double) {
+            self.store = store
+            self.remap = remap
+            self.changesAtSnapshot = changesAtSnapshot
+            self.epochAtSnapshot = epochAtSnapshot
+            self.rowsBefore = rowsBefore
+            self.rowsAfter = store.count
+            self.prepareSeconds = prepareSeconds
+        }
+    }
+
+    /// A compaction that happened: where every old id went.
+    ///
+    /// Whoever holds node ids passes each one through `map` — the new id, or
+    /// nil for a node that is no longer in the tree — before using it again.
+    /// Holds one entry per old row, so it is used and let go, not kept.
+    public struct Compaction: Sendable {
+        /// The epoch the tree is in now.
+        public let epoch: Int
+        public let rowsBefore: Int
+        public let rowsAfter: Int
+        private let remap: [Int32]
+
+        init(epoch: Int, rowsBefore: Int, rowsAfter: Int, remap: [Int32]) {
+            self.epoch = epoch
+            self.rowsBefore = rowsBefore
+            self.rowsAfter = rowsAfter
+            self.remap = remap
+        }
+
+        public func map(_ id: Int32) -> Int32? {
+            guard id >= 0, Int(id) < remap.count else { return nil }
+            let moved = remap[Int(id)]
+            return moved >= 0 ? moved : nil
+        }
+
+        /// The ids that are still in the tree, renumbered, in the same order.
+        public func map(_ ids: [Int32]) -> [Int32] { ids.compactMap(map) }
+        public func map(_ ids: Set<Int32>) -> Set<Int32> { Set(ids.compactMap(map)) }
+    }
+
+    public enum CommitOutcome: Sendable {
+        case committed(Compaction)
+        /// The lock is held by a walk; try again shortly.
+        case busy
+        /// The tree changed after the copy was made. The copy is dropped.
+        case stale
+    }
+
+    /// Makes a compacted copy on the apply queue, then calls `done` there
+    /// with it, or with nil when there is nothing to compact or a scan is
+    /// being carried on. From then until `tryCommit` or `discard`, flushes
+    /// wait: events collect by path and nothing is lost.
+    public func prepareCompaction(_ done: @escaping @Sendable (PreparedCompaction?) -> Void) {
+        applyQueue.async { [weak self] in done(self?.prepareOnQueue()) }
+    }
+
+    /// The heavy part, on the apply queue. The lock is held only to take a
+    /// copy of the columns that later writes cannot reach.
+    private func prepareOnQueue() -> PreparedCompaction? {
+        lock.lock()
+        guard !compacting, resumesRunning == 0, dead > 0 else { lock.unlock(); return nil }
+        compacting = true
+        let snapshot = store.frozenCopy()
+        let changesAtSnapshot = changes
+        lock.unlock()
+
+        let began = DispatchTime.now().uptimeNanoseconds
+        let (fresh, remap) = snapshot.compacted()
+        let seconds = Double(DispatchTime.now().uptimeNanoseconds - began) / 1e9
+        return PreparedCompaction(store: fresh, remap: remap, changesAtSnapshot: changesAtSnapshot,
+                                  epochAtSnapshot: snapshot.epoch, rowsBefore: snapshot.count,
+                                  prepareSeconds: seconds)
+    }
+
+    /// Swaps a prepared copy in, if the tree is still the one it was made
+    /// from and the lock is free right now. Never waits for the lock, so a
+    /// caller on the main thread is not held behind a long walk.
+    ///
+    /// On `.committed`, every node id held anywhere must be passed through
+    /// the returned remap before it is used again — in the same turn of the
+    /// caller's thread, so nothing reads an old id against the new store.
+    public func tryCommit(_ prepared: PreparedCompaction) -> CommitOutcome {
+        guard lock.try() else { return .busy }
+        defer { lock.unlock() }
+        return commitLocked(prepared)
+    }
+
+    /// Drops a prepared copy and lets the held flushes run.
+    public func discard(_ prepared: PreparedCompaction) {
+        lock.lock(); defer { lock.unlock() }
+        guard compacting, store.epoch == prepared.epochAtSnapshot else { return }
+        endCompacting()
+        Telemetry.record("live.compact.discarded", Self.compactionFields(prepared, commitSeconds: 0))
+    }
+
+    /// Prepares and commits in one blocking call, for `dmbench` and the
+    /// tests. Not from the apply queue, and not from a thread whose node ids
+    /// nobody will remap.
+    @discardableResult
+    public func compactNow() -> Compaction? {
+        var outcome: CommitOutcome?
+        applyQueue.sync {
+            guard let prepared = prepareOnQueue() else { return }
+            lock.lock()
+            outcome = commitLocked(prepared)
+            lock.unlock()
+        }
+        if case .committed(let done) = outcome { return done }
+        return nil
+    }
+
+    /// The caller holds the lock.
+    private func commitLocked(_ prepared: PreparedCompaction) -> CommitOutcome {
+        let began = DispatchTime.now().uptimeNanoseconds
+        guard compacting, resumesRunning == 0, changes == prepared.changesAtSnapshot,
+              store.epoch == prepared.epochAtSnapshot else {
+            if compacting, store.epoch == prepared.epochAtSnapshot { endCompacting() }
+            Telemetry.record("live.compact.stale", Self.compactionFields(prepared, commitSeconds: 0))
+            return .stale
+        }
+        let old = store
+        store = prepared.store
+        changes += 1
+        dead = 0
+        inodes.remap(prepared.remap)
+        endCompacting()
+        // Freeing gigabytes of columns is not the committing thread's job.
+        DispatchQueue.global(qos: .utility).async { withExtendedLifetime(old) {} }
+        let seconds = Double(DispatchTime.now().uptimeNanoseconds - began) / 1e9
+        Telemetry.record("live.compact", Self.compactionFields(prepared, commitSeconds: seconds))
+        return .committed(Compaction(epoch: store.epoch, rowsBefore: prepared.rowsBefore,
+                                     rowsAfter: prepared.rowsAfter, remap: prepared.remap))
+    }
+
+    /// The caller holds the lock. Lets the flushes that waited run.
+    private func endCompacting() {
+        compacting = false
+        if (!pending.isEmpty || !unresolvedInodes.isEmpty) && !flushScheduled {
+            flushScheduled = true
+            applyQueue.async { [weak self] in self?.flush() }
+        }
+    }
+
+    /// What a compaction record carries: counts and durations, never a path
+    /// or a name.
+    static func compactionFields(_ prepared: PreparedCompaction,
+                                 commitSeconds: Double) -> [String: MetricValue] {
+        ["before": .int(Int64(prepared.rowsBefore)), "after": .int(Int64(prepared.rowsAfter)),
+         "dead": .int(Int64(prepared.rowsBefore - prepared.rowsAfter)),
+         "prepareMs": .double(prepared.prepareSeconds * 1000),
+         "commitMs": .double(commitSeconds * 1000)]
     }
 
     // MARK: - Carrying on a scan that was stopped
@@ -836,6 +1096,10 @@ public final class LiveTree: @unchecked Sendable {
                            progress: (@Sendable (ResumeProgress) -> Void)? = nil) {
         let began = Date()
         lock.lock()
+        // The waiting list is node ids, held across every lock release
+        // below. No compaction may renumber them until this returns.
+        resumesRunning += 1
+        defer { lock.lock(); resumesRunning -= 1; lock.unlock() }
         var waiting: [(node: Int32, path: RawPath)] = []
         for i in 0..<store.count where store.flags[i] & NodeFlags.notScanned.rawValue != 0 {
             let node = Int32(i)
@@ -891,6 +1155,7 @@ public final class LiveTree: @unchecked Sendable {
         let oldPhysical = store.totalPhysical[Int(node)]
         var gone: [Int32] = []
         for c in store.children(node) where !store.flagSet(c).contains(.removed) {
+            dead += liveRows(under: c)
             store.flags[Int(c)] |= NodeFlags.removed.rawValue
             gone.append(c)
         }
@@ -928,9 +1193,11 @@ public final class LiveTree: @unchecked Sendable {
     }
 
     /// The directory is gone: drop its whole contribution from the ancestors.
-    private func markVanished(_ node: Int32) -> Bool {
+    private func markVanished(_ node: Int32, epoch: Int) -> Bool {
         lock.lock(); defer { lock.unlock() }
-        guard node < Int32(store.count), !store.flagSet(node).contains(.removed) else { return false }
+        guard store.epoch == epoch, node < Int32(store.count),
+              !store.flagSet(node).contains(.removed) else { return false }
+        if isLive(node) { dead += liveRows(under: node) }
         let dl = -store.totalLogical[Int(node)], dp = -store.totalPhysical[Int(node)]
         store.totalLogical[Int(node)] = 0
         store.totalPhysical[Int(node)] = 0
@@ -1004,7 +1271,9 @@ public final class LiveTree: @unchecked Sendable {
     /// FSEvents reports it. The later event resolves to a no-op relist.
     public func markRemoved(_ node: Int32) {
         lock.lock(); defer { lock.unlock() }
-        guard node > 0, !store.flagSet(node).contains(.removed) else { return }
+        guard node > 0, node < Int32(store.count),
+              !store.flagSet(node).contains(.removed) else { return }
+        if isLive(node) { dead += liveRows(under: node) }
         let dl = -store.totalLogical[Int(node)], dp = -store.totalPhysical[Int(node)]
         store.flags[Int(node)] |= NodeFlags.removed.rawValue
         store.totalLogical[Int(node)] = 0

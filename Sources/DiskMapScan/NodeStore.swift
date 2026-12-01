@@ -72,6 +72,15 @@ public final class NodeStore {
 
     public var count: Int { parent.count }
 
+    /// How many times the live tree has been compacted into this store.
+    ///
+    /// A node id is an index, and a compaction renumbers every row. An id
+    /// read from a store of one epoch names a different row, often a
+    /// different file, in a store of another — so anything that captures an
+    /// id and uses it later can carry the epoch with it and refuse a store
+    /// that is not the one the id came from.
+    public internal(set) var epoch = 0
+
     // MARK: - Name interning
     //
     // 11.5M nodes carry only 3.4M distinct names: "Contents", "Resources",
@@ -281,6 +290,121 @@ public final class NodeStore {
             out.childCount[Int(moved[Int(node)])] = Int32(survivors.count)
         }
         return out
+    }
+
+    // MARK: - Compaction
+
+    /// The same store, as a value that later writes to this one cannot reach.
+    ///
+    /// Every column is a Swift array, so the copy shares storage until one
+    /// side writes and costs nothing to take. A compaction reads the copy
+    /// with the tree's lock released; a write to the live store meanwhile —
+    /// a trash on the main thread — copies the column it touches instead of
+    /// racing the reader.
+    func frozenCopy() -> NodeStore {
+        let copy = NodeStore()
+        copy.roots = roots
+        copy.nameBytes = nameBytes
+        copy.nameOffset = nameOffset; copy.nameLen = nameLen
+        copy.parent = parent; copy.firstChild = firstChild; copy.childCount = childCount
+        copy.totalLogical = totalLogical; copy.totalPhysical = totalPhysical
+        copy.mtime = mtime; copy.flags = flags; copy.fileID = fileID
+        copy.superseded = superseded
+        copy.epoch = epoch
+        return copy
+    }
+
+    /// The rows a reader can reach, in a store of their own, and where each
+    /// row of this one went.
+    ///
+    /// A live update never takes a row out: a relist appends a fresh block
+    /// and flags the old one, and a deleted folder keeps its rows. This is
+    /// the one place they go.
+    ///
+    /// **Order is kept.** A row's new id is its rank among the live rows, so
+    /// two rows keep their relative order, a child run stays one contiguous
+    /// run, and anything sorted by id or gathered by walking child runs comes
+    /// out the same afterwards. A match is keyed by a hash of its node ids in
+    /// order, and this is what lets the key a reload computes after the
+    /// compaction equal the old key carried through the remap.
+    ///
+    /// **The remap** has one entry per row of this store: the new id, or -1
+    /// for a row that is gone. A row a relist recorded as having come back
+    /// unchanged under a new id maps to where that successor went — what
+    /// `current(_:)` answered for it — and no other dead row maps anywhere.
+    /// The copy starts with nothing superseded and one epoch later.
+    ///
+    /// Live means reachable from the root through child runs without passing
+    /// a removed row, which is what every reader sees. Names are interned
+    /// again: a relist appends its names without interning, so a busy folder
+    /// leaves one copy of each name per relist behind.
+    func compacted() -> (store: NodeStore, remap: [Int32]) {
+        let n = count
+        var remap = [Int32](repeating: -1, count: n)
+        let out = NodeStore()
+        out.roots = roots
+        out.epoch = epoch &+ 1
+        guard n > 0 else { return (out, remap) }
+
+        // Mark: -2 is "live, not numbered yet".
+        let removed = NodeFlags.removed.rawValue
+        remap[0] = -2
+        var stack: [Int32] = [0]
+        while let node = stack.popLast() {
+            for c in children(node) where flags[Int(c)] & removed == 0 {
+                remap[Int(c)] = -2
+                stack.append(c)
+            }
+        }
+        // Number in the old order.
+        var live: Int32 = 0
+        for i in 0..<n where remap[i] == -2 {
+            remap[i] = live
+            live += 1
+        }
+
+        out.reserve(Int(live))
+        // Distinct names run at about a third of the rows; the table doubles
+        // by itself if a tree has more.
+        out.beginInterning(expectedNodes: Int(live) / 2)
+        nameBytes.withUnsafeBufferPointer { blob in
+            // A store with rows has a root with a name; an empty blob only
+            // comes with a nameless root, which the guard below still copies.
+            let base = UnsafeRawPointer(blob.baseAddress ?? UnsafePointer(bitPattern: 1)!)
+            for i in 0..<n where remap[i] >= 0 {
+                let p = parent[i]
+                _ = out.append(name: base + Int(nameOffset[i]), nameLength: Int(nameLen[i]),
+                               parent: p < 0 ? -1 : remap[Int(p)],
+                               logical: totalLogical[i], physical: totalPhysical[i],
+                               mtime: mtime[i], flags: NodeFlags(rawValue: flags[i]),
+                               fileID: fileID[i])
+            }
+        }
+        out.endInterning()
+
+        // Child runs: a live row's live children were one run here, and
+        // numbering in order keeps them one run there.
+        for i in 0..<n where remap[i] >= 0 {
+            var first: Int32 = -1
+            var kept: Int32 = 0
+            for c in children(Int32(i)) where remap[Int(c)] >= 0 {
+                if first < 0 { first = remap[Int(c)] }
+                assert(remap[Int(c)] == first + kept, "a child run came out split")
+                kept += 1
+            }
+            if kept > 0 {
+                out.firstChild[Int(remap[i])] = first
+                out.childCount[Int(remap[i])] = kept
+            }
+        }
+
+        // Last, so the child runs above saw only rows that are really there:
+        // a superseded row is a dead row with somewhere to forward to.
+        for old in superseded.keys where remap[Int(old)] < 0 {
+            let now = current(old)
+            if now != old, Int(now) < n { remap[Int(old)] = remap[Int(now)] }
+        }
+        return (out, remap)
     }
 
     /// A node's children that a live update has not marked removed. The removed
