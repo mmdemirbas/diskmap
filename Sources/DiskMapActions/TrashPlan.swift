@@ -11,6 +11,12 @@ public struct TrashCandidate: Sendable, Identifiable {
     public let itemCount: Int
     /// Set when the deletion will propagate to a sync service, not just here.
     public let syncProvider: String?
+    /// What the plan saw, for the check made against the disk at the moment
+    /// of acting: the length (below zero for a folder) and the date. Carried
+    /// with the plan rather than read from the tree at the click, because the
+    /// tree follows the disk and would agree with a file rewritten since.
+    public let length: Int64
+    public let modified: Int32
 }
 
 public struct TrashPlan: Sendable {
@@ -218,7 +224,9 @@ public enum TrashPlanner {
                 node: item.node, path: item.path, name: store.name(item.node),
                 bytes: bytes, isDirectory: isDir,
                 itemCount: isDir ? store.children(item.node).count : 0,
-                syncProvider: syncRoots.provider(for: item.path)))
+                syncProvider: syncRoots.provider(for: item.path),
+                length: isDir ? -1 : store.totalLogical[Int(item.node)],
+                modified: store.mtime[Int(item.node)]))
             plan.bytes += bytes
         }
         plan.items.sort { $0.bytes > $1.bytes }

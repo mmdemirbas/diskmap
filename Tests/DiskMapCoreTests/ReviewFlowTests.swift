@@ -366,6 +366,55 @@ final class ReviewFlowTests: XCTestCase {
         XCTAssertEqual(Set(try XCTUnwrap(model.reviewPlan).items.map(\.node)), [one, two])
     }
 
+    /// The list on screen said what each item was. A file rewritten while it
+    /// is up keeps its node — a relist updates a row in place when only its
+    /// size and date move — so the fresh plan named the same nodes and the
+    /// executor described each target from the tree as it is now. The check
+    /// against the disk then agreed with itself, and a file that was no
+    /// longer the one approved went to the Trash.
+    func testAFileRewrittenWhileTheListIsUpIsNotTrashed() throws {
+        try write("draft.bin", 400_000)
+        let model = ready()
+        let victim = try node(model, "draft.bin")
+        model.toggleChecked(victim)
+        model.requestBulkTrash()
+        XCTAssertNotNil(model.reviewPlan)
+
+        // Rewritten at another size and date, and the live tree hears of it.
+        let url = root.appendingPathComponent("draft.bin")
+        try Data(repeating: 3, count: 2_400_000).write(to: url)
+        try fm.setAttributes([.modificationDate: Date().addingTimeInterval(120)], ofItemAtPath: url.path)
+        try XCTUnwrap(model.tree).refresh(directory: root.path)
+        XCTAssertEqual(try node(model, "draft.bin"), victim, "the fixture no longer keeps the node")
+
+        model.confirmBulkTrash()
+        for batch in model.undoStack {
+            for item in batch.items { if let at = item.trashURL { try? fm.removeItem(at: at) } }
+        }
+        XCTAssertTrue(fm.fileExists(atPath: url.path),
+                      "a file rewritten after the list was shown went to the Trash")
+    }
+
+    /// The same through the one-item sheet.
+    func testAFileRewrittenWhileTheSheetIsUpIsNotTrashed() throws {
+        try write("draft.bin", 400_000)
+        let model = ready()
+        model.requestTrash(try node(model, "draft.bin"))
+        XCTAssertNotNil(model.pendingTrash)
+
+        let url = root.appendingPathComponent("draft.bin")
+        try Data(repeating: 3, count: 2_400_000).write(to: url)
+        try fm.setAttributes([.modificationDate: Date().addingTimeInterval(120)], ofItemAtPath: url.path)
+        try XCTUnwrap(model.tree).refresh(directory: root.path)
+
+        model.confirmPendingTrash()
+        for batch in model.undoStack {
+            for item in batch.items { if let at = item.trashURL { try? fm.removeItem(at: at) } }
+        }
+        XCTAssertTrue(fm.fileExists(atPath: url.path),
+                      "a file rewritten after the sheet was shown went to the Trash")
+    }
+
     // MARK: - The guards
 
     /// Ticking every copy in a group would leave nothing behind. The planner

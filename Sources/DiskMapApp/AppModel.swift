@@ -323,6 +323,9 @@ struct PendingTrash: Identifiable, Equatable {
     var bytes: Int64
     var itemCount: Int
     var isDirectory: Bool
+    /// What the sheet described, checked against the disk at the click.
+    var length: Int64
+    var modified: Int32
 }
 
 enum Phase: Equatable {
@@ -1996,8 +1999,10 @@ final class AppModel: ObservableObject {
             return
         }
         cancelBulkTrash()
-        performTrash(plan.items.map { ($0.node, $0.bytes) },
-                     label: L10n.shared.freedBytes(shortBytes(plan.bytes)))
+        // The approved descriptions, not the fresh ones: a file rewritten in
+        // place keeps its node, and the fresh plan describes it as it is now.
+        performTrash(approved.items.map { ($0.node, $0.bytes, $0.length, $0.modified) },
+                     label: L10n.shared.freedBytes(shortBytes(approved.bytes)))
     }
 
     private func localizedRefusal(_ refusal: TrashRefusal) -> String {
@@ -2244,7 +2249,8 @@ final class AppModel: ObservableObject {
         pendingTrash = PendingTrash(node: candidate.node, name: candidate.name,
                                     bytes: candidate.bytes,
                                     itemCount: candidate.itemCount,
-                                    isDirectory: candidate.isDirectory)
+                                    isDirectory: candidate.isDirectory,
+                                    length: candidate.length, modified: candidate.modified)
     }
 
     /// One node through the same planner every other route to the Trash uses,
@@ -2289,28 +2295,28 @@ final class AppModel: ObservableObject {
     func confirmPendingTrash() {
         guard let p = pendingTrash else { return }
         pendingTrash = nil
-        performTrash(p.node)
-    }
-
-    private func performTrash(_ node: Int32) {
-        guard let item = planOne(node) else { return }
-        performTrash([(node: item.node, bytes: item.bytes)],
+        // Planned again for the rules; described as the sheet showed it.
+        guard let item = planOne(p.node) else { return }
+        performTrash([(item.node, item.bytes, p.length, p.modified)],
                      label: L10n.shared.freedBytes(shortBytes(item.bytes)))
     }
 
     /// The one place anything is moved to the Trash. Everything above it
     /// decides *what*; this decides nothing.
-    private func performTrash(_ targets: [(node: Int32, bytes: Int64)], label: String) {
+    private func performTrash(_ targets: [(node: Int32, bytes: Int64, length: Int64, modified: Int32)],
+                              label: String) {
         guard let tree, !targets.isEmpty else { return }
-        // Each target carries what the tree last saw of it, so the one place
-        // anything is moved to the Trash can check that it is still that thing.
+        // Each target carries the length and date the person approved, so the
+        // one place anything is moved to the Trash can check that it is still
+        // that thing. Not the tree's current figures: a relist updates a
+        // rewritten file in place under the same node, and the tree would then
+        // vouch for whatever is there now.
         //
-        // The URL is built here, from the same store as the description, rather
-        // than carried in from whoever planned this. A node id never becomes a
-        // different file — a live update marks the old one removed and appends
-        // a new one — so the two cannot disagree, and a path that made the
-        // journey through a `String` cannot arrive with U+FFFD in it and name
-        // something else.
+        // The URL is built here, from the store, rather than carried in from
+        // whoever planned this. A node keeps its path — a rename or a
+        // replacement marks the old one removed and appends a new one — and a
+        // path that made the journey through a `String` cannot arrive with
+        // U+FFFD in it and name something else.
         let described: [FileActions.Target] = tree.withStore { store in
             // A node the tree does not have is a node nothing can vouch for,
             // so it is dropped rather than trashed on no description at all.
@@ -2319,8 +2325,7 @@ final class AppModel: ObservableObject {
                 let folder = store.isDirectory(t.node)
                 return FileActions.Target(
                     url: store.url(t.node), node: t.node, bytes: t.bytes, isFolder: folder,
-                    length: folder ? -1 : store.totalLogical[Int(t.node)],
-                    modified: store.mtime[Int(t.node)])
+                    length: folder ? -1 : t.length, modified: t.modified)
             }
         }
         do {
