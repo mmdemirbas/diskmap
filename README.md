@@ -42,6 +42,10 @@ because they are firmlinks onto the Data volume; those paths are excluded.
 
 ## Install
 
+There is no signed download yet, so Disk Map is built from source. The build
+for a release, `./ctl release`, is ready and described under
+[Development](#development).
+
 ```sh
 ./install.sh
 ```
@@ -122,9 +126,10 @@ success. The current identifier is `com.apple.settings.PrivacySecurity.extension
 ## Appearance and language
 
 Light and dark are both first-class; the treemap uses a separate palette for
-each rather than the same colours at a different opacity. English and Turkish
-ship in the app, switchable from the toolbar or the menu bar without a restart,
-and independently of the system language. Numbers follow the language you pick,
+each rather than the same colours at a different opacity. Seven languages ship
+in the app: English, Turkish, Spanish, German, French, Japanese and Simplified
+Chinese. You switch between them from the toolbar or the menu bar, without a
+restart and independently of the system language. Numbers follow the language you pick,
 so sizes read `1.5 GB` in English and `1,5 GB` in Turkish.
 
 ## Choosing what to measure
@@ -580,16 +585,24 @@ problems. *Scan → Show diagnostics log* reveals the file in Finder.
   because "most of these two folders is the same" and "this 14 GB subfolder is
   the same" are different findings. Matches nested inside an *identical* folder
   are dropped, since they say nothing new.
-- **APFS clones cannot be detected** through any public API. Cloned blocks are
-  counted once by the volume but can appear under several names, so they land in
-  the "unaccounted" line of the reconciliation panel rather than being silently
-  absorbed.
+- **An APFS clone that was changed after it was made is still counted whole.**
+  Whole clones are detected: the scan reads each file's clone count
+  (`ATTR_CMNEXT_CLONE_REFCNT`, through `getattrlistbulk`), counts each name for
+  its share (size divided by the clone count), marks it as cloned and keeps it
+  out of the copies report. On the machine it was built on, a whole-disk scan
+  came to 7.27 TB against 7.35 TB used; before, it came to 7.59 TB. A clone
+  that was written to later reports one sharer and a new clone id, but still
+  shares most of its blocks, and nothing cheap tells with which file. It is
+  marked and is not offered as a copy, but its size stays too high. The
+  reconciliation panel does not explain clones yet.
 - Directory metadata blocks are not counted (`ATTR_DIR_ALLOCSIZE` is not
   requested); this also shows up as unaccounted.
 - Live updates leave orphaned nodes behind on heavy churn. Memory grows slowly;
   a rescan compacts.
-- A scan can be cancelled, but a cancelled scan is discarded rather than shown
-  as a partial tree, because a partial total would read as a real one.
+- **A stopped scan is partial, and says so.** It shows the tree as far as it
+  got and marks what it did not scan. Copies and changes are held back, because
+  a partial tree would give wrong answers. *Continue scanning* walks only what
+  was left.
 - **A comparison holds the two scans for as long as the sheet is open**, so it
   can open a folder without going back to the disk. They are freed when it
   closes. The list on screen is capped and says how many rows it is not showing;
@@ -635,7 +648,8 @@ The UI renders offscreen without a window server or Screen Recording permission:
 DISKMAP_RENDER="<path>|1400|900|/tmp/ui.png||dark|tr" build/DiskMap.app/Contents/MacOS/DiskMap
 ```
 
-The trailing fields are optional: `subdir`, then `light|dark`, then `en|tr`.
+The trailing fields are optional: `subdir`, then `light|dark`, then a language
+code (`en`, `tr`, `es`, `de`, `fr`, `ja`, `zh-Hans`).
 
 AppKit-backed controls (buttons, pickers, `HSplitView`) draw as placeholders in
 that mode; everything drawn by SwiftUI itself is faithful. With
@@ -643,6 +657,68 @@ that mode; everything drawn by SwiftUI itself is faithful. With
 drawn by the app itself, so those controls come out as they look. It needs a
 logged-in session with a window server, but still no Screen Recording
 permission. `Scripts/screenshots.sh` uses it for the pictures in this README.
+
+### Version
+
+The version is the `VERSION` file (`X.Y.Z`). The build number is the number of
+commits behind `HEAD`. `Scripts/version.sh` prints both. The build writes them
+into the app and its Finder extension. `diskmap --version` and the app's About
+window show the same two numbers. To raise the version, change `VERSION` in its
+own commit. Tag that commit `vX.Y.Z` only after the release is published.
+
+### Building a release
+
+`./ctl release` builds a release into `build/`. It does not tag, upload or
+publish anything.
+
+```sh
+./ctl release                       # ad-hoc signed: tests the whole build on this Mac
+./ctl release \
+    --identity "Developer ID Application: Your Name (TEAMID)" \
+    --notary-profile diskmap-notary \
+    --support-email support@example.com
+```
+
+| Flag | What it does |
+|---|---|
+| `--identity <name or SHA-1>` | Signs with this certificate, as `security find-identity -p codesigning` lists it. Without it, the build is ad-hoc signed and the run ends with a "NOT FOR DISTRIBUTION" warning. Only a Developer ID Application certificate gives a build that opens on other Macs. |
+| `--notary-profile <name>` | Sends the app, then the DMG, to Apple's notary service and staples the ticket to each. It needs a Developer ID Application identity; any other identity is refused before upload. |
+| `--support-email <address>` | Writes the address into the app's `Info.plist` as `DMSupportEmail`. The in-app report window reads it. Without the flag, the key is not written. |
+| `--allow-dirty` | Builds from a tree with uncommitted changes. This is refused by default, because the build number names a commit and a dirty tree is not that commit. |
+
+The steps, in order:
+
+1. `swift build -c release`, then assemble `build/DiskMap.app`.
+2. Sign from the inside out with the hardened runtime and, for a real
+   identity, a secure timestamp. The Finder extension has two entitlements: the
+   sandbox, without which macOS does not register it, and read-only access to
+   files the user selects. The app has no entitlements.
+3. Check with `codesign --verify --deep --strict` and `spctl -a -vv`.
+4. With `--notary-profile`: notarize and staple the app.
+5. Build `build/DiskMap-<version>.dmg` with `hdiutil`. It holds the app and a
+   link to `/Applications`. Sign the DMG.
+6. With `--notary-profile`: notarize and staple the DMG.
+7. Check with `hdiutil verify` and `spctl`, and write
+   `build/DiskMap-<version>.dmg.sha256`. To check it:
+   `cd build && shasum -c DiskMap-<version>.dmg.sha256`.
+
+`spctl` rejects every build that is not both Developer ID signed and
+notarized. The script reports that rejection as expected in those cases, and
+as an error only after notarization.
+
+Before the first real release:
+
+1. Join the [Apple Developer Program](https://developer.apple.com/programs/).
+2. As the account holder, create a **Developer ID Application** certificate,
+   in Xcode or in Certificates, Identifiers & Profiles on the developer site. See
+   [Developer ID](https://developer.apple.com/developer-id/).
+   `security find-identity -v -p codesigning` then lists it.
+3. Create an app-specific password for your Apple Account.
+4. Save the notary credentials in the keychain:
+   `xcrun notarytool store-credentials diskmap-notary --apple-id <apple-id> --team-id <TEAMID>`.
+   It asks for the app-specific password. `xcrun notarytool store-credentials --help`
+   lists the other options, such as an App Store Connect API key.
+5. Raise `VERSION`, commit, and run `./ctl release` with all three flags.
 
 ## Feedback
 
