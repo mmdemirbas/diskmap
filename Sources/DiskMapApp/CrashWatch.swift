@@ -7,8 +7,9 @@ import MetricKit
 ///
 /// Three witnesses, because none of them is complete on its own:
 ///
-/// - **A sentinel file**, written at launch and removed on a normal quit. Still
-///   there at the next launch means the last run ended some other way. It
+/// - **A sentinel file**, holding the start time at launch and a quit mark
+///   after a normal quit. A start time at the next launch means the last run
+///   ended some other way. It
 ///   needs nothing from the system and catches every crash, but says nothing
 ///   about why.
 /// - **The crash reports macOS writes** to `~/Library/Logs/DiagnosticReports`,
@@ -81,8 +82,10 @@ struct CrashWatch {
         // The first launch has nothing to compare with. Reports older than it
         // belong to a build that never offered them, and are left alone.
         var state = existing ?? State(lastReportDate: now, lastDiagnosticDate: now, lastCrash: nil)
-        let sentinelFound = fm.fileExists(atPath: sentinelURL.path)
-        let runStarted = sentinelFound ? readSentinel() : nil
+        let sentinel = try? String(contentsOf: sentinelURL, encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let sentinelFound = sentinel != nil && sentinel != Self.quitMark
+        let runStarted = sentinelFound ? sentinel.flatMap(Self.iso.date(from:)) : nil
         defer {
             writeSentinel(now)
             saveState(state)
@@ -130,10 +133,14 @@ struct CrashWatch {
         return crash
     }
 
-    /// A normal quit. The next launch finds no sentinel.
+    /// A normal quit. The sentinel is overwritten with a mark rather than
+    /// deleted: nothing in the app deletes a file outside the few places a
+    /// test allows, and a mark says the same thing.
     func terminate() {
-        try? FileManager.default.removeItem(at: sentinelURL)
+        try? Data(Self.quitMark.utf8).write(to: sentinelURL, options: .atomic)
     }
+
+    static let quitMark = "quit"
 
     /// MetricKit's diagnostics, whenever they arrive. Returns a crash to offer
     /// only when nothing else had noticed it; otherwise the lines are attached
@@ -171,10 +178,6 @@ struct CrashWatch {
         try? data.write(to: stateURL, options: .atomic)
     }
 
-    private func readSentinel() -> Date? {
-        guard let text = try? String(contentsOf: sentinelURL, encoding: .utf8) else { return nil }
-        return Self.iso.date(from: text.trimmingCharacters(in: .whitespacesAndNewlines))
-    }
 
     private func writeSentinel(_ now: Date) {
         try? Data(Self.iso.string(from: now).utf8).write(to: sentinelURL, options: .atomic)
