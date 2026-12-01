@@ -36,6 +36,7 @@ extension L10n {
         .atLeast100MB: "100 MB o más",
         .atLeast1GB: "1 GB o más",
         .anyTime: "Cualquier fecha",
+        .refuseHoldsExcluded: "Esa carpeta contiene algo de la lista de no tocar",
         .lastWeek: "Últimos 7 días",
         .lastMonth: "Últimos 30 días",
         .lastYear: "Último año",

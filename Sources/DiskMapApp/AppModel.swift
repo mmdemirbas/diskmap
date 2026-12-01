@@ -788,10 +788,11 @@ final class AppModel: ObservableObject {
         guard !excludedPaths.contains(path) else { return }
         excludedPaths.append(path)
         excludedPaths.sort()
-        // Anything already ticked under it stops being a target.
+        // Anything already ticked that the planner would now drop stops being
+        // a target: what is under it, and a folder holding it.
         if let tree {
             let inside = tree.withStore { store in
-                checked.filter { NeverTouch.covers(store.path($0), [path]) }
+                checked.filter { NeverTouch.touches(store.path($0), [path]) }
             }
             checked.subtract(inside)
         }
@@ -1799,22 +1800,36 @@ final class AppModel: ObservableObject {
     /// of them is refused, in the same words, in all of them.
     func tickState(_ node: Int32) -> (ticked: Bool, refusal: String?) {
         if checked.contains(node) { return (true, nil) }
-        if isNeverTouch(node) { return (false, L10n.shared[.refuseExcluded]) }
+        if isNeverTouch(node) { return (false, neverTouchReason(node)) }
         if wouldBeTheLastCopy(node) { return (false, L10n.shared[.keepsOneCopy]) }
         return (false, nil)
     }
 
-    /// True when the never-touch list covers this node.
+    /// True when the planner would drop this node for the never-touch list:
+    /// it is on the list, inside something that is, or a folder holding
+    /// something that is.
     ///
     /// Adding a path to the list already unticks what is under it, but the list
     /// outlives the session: the copy report does not filter by it, so *Select
     /// extras* would tick a folder excluded months ago. The card then said
     /// "Trash" beside it while the planner dropped it — two screens describing
     /// the same item differently, on the screen that decides what is deleted.
+    /// The planner's own predicate, so the two cannot drift apart again: this
+    /// used to ask only "inside", and a folder holding a never-touch path
+    /// ticked, counted, and was dropped at the plan.
     func isNeverTouch(_ node: Int32) -> Bool {
         guard let tree, !excludedPaths.isEmpty else { return false }
         let path = tree.withStore { $0.path(node) }
-        return NeverTouch.covers(path, excludedPaths)
+        return NeverTouch.touches(path, excludedPaths)
+    }
+
+    /// Which of the two reasons stops a tick `isNeverTouch` refused: the item
+    /// is on the list, or it is a folder holding something that is.
+    func neverTouchReason(_ node: Int32) -> String {
+        let path = tree?.withStore { $0.path(node) } ?? ""
+        let held = NeverTouch.touches(path, excludedPaths)
+            && !excludedPaths.contains { RootSet.isInside(Firmlinks.displayPath(path), $0) }
+        return L10n.shared[held ? .refuseHoldsExcluded : .refuseExcluded]
     }
 
     /// Keeps exactly this copy and removes the others in its group. One click

@@ -36,6 +36,7 @@ extension L10n {
         .atLeast100MB: "Ab 100 MB",
         .atLeast1GB: "Ab 1 GB",
         .anyTime: "Jedes Datum",
+        .refuseHoldsExcluded: "Dieser Ordner enthält etwas, das auf der Tabuliste steht",
         .lastWeek: "Letzte 7 Tage",
         .lastMonth: "Letzte 30 Tage",
         .lastYear: "Letzte 12 Monate",

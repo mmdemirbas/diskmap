@@ -36,6 +36,7 @@ extension L10n {
         .atLeast100MB: "100 MB 及以上",
         .atLeast1GB: "1 GB 及以上",
         .anyTime: "任意日期",
+        .refuseHoldsExcluded: "该文件夹中有勿动列表中的项目",
         .lastWeek: "过去 7 天",
         .lastMonth: "过去 30 天",
         .lastYear: "过去一年",

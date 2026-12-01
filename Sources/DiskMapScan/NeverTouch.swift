@@ -44,14 +44,4 @@ public enum NeverTouch {
         let path = Firmlinks.displayPath(path)
         return excluded.contains { RootSet.isInside(path, $0) || RootSet.isInside($0, path) }
     }
-
-    /// True when a path out of the tree is on the list or inside something
-    /// that is. Narrower than `touches`: it does not count a folder holding a
-    /// never-touch path, so it answers "is this item itself protected", not
-    /// "may this be trashed".
-    public static func covers(_ path: String, _ excluded: [String]) -> Bool {
-        guard !excluded.isEmpty else { return false }
-        let path = Firmlinks.displayPath(path)
-        return excluded.contains { RootSet.isInside(path, $0) }
-    }
 }

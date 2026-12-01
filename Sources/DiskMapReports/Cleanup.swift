@@ -121,7 +121,9 @@ public enum Cleanup {
             out = out.compactMap { suggestion in
                 var kept = suggestion
                 func allowed(_ node: Int32) -> Bool {
-                    !NeverTouch.covers(store.path(node), excluding)
+                    // The planner's predicate: a folder holding a never-touch
+                    // path would be dropped at the Trash, so it is not offered.
+                    !NeverTouch.touches(store.path(node), excluding)
                 }
                 kept.nodes = suggestion.nodes.filter(allowed)
                 kept.rest = suggestion.rest.filter(allowed)

@@ -36,6 +36,7 @@ extension L10n {
         .atLeast100MB: "100 MB以上",
         .atLeast1GB: "1 GB以上",
         .anyTime: "すべての日付",
+        .refuseHoldsExcluded: "そのフォルダには「触れない」リストにあるものが入っています",
         .lastWeek: "過去7日間",
         .lastMonth: "過去30日間",
         .lastYear: "過去1年間",

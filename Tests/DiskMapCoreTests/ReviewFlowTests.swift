@@ -458,6 +458,77 @@ final class ReviewFlowTests: XCTestCase {
         XCTAssertNil(model.map.selectedInfo, "the selection inside a removed folder was still described")
     }
 
+    /// The list persists, and under `swift test` it persists in the test
+    /// runner's own defaults domain, not the app's. Whatever was there is put
+    /// back, and the model starts each test with an empty list.
+    private func keepingTheStoredList(_ model: AppModel) -> () -> Void {
+        let key = AppModel.exclusionsKey
+        let stored = UserDefaults.standard.object(forKey: key)
+        model.excludedPaths = []
+        return {
+            if let stored { UserDefaults.standard.set(stored, forKey: key) }
+            else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+    }
+
+    /// Trashing a folder takes what is inside it, so the planner drops a
+    /// folder holding a never-touch path. The tick asked only "is this inside
+    /// the list", so the parent ticked, the count announced its bytes, and the
+    /// plan then dropped it — two screens answering the same question by two
+    /// rules. The tick now refuses it, says why, and agrees with the planner.
+    func testTheParentOfANeverTouchFolderCannotBeTicked() throws {
+        try write("projects/keep-out/notes.txt", 40_000)
+        try write("projects/old.bin", 40_000)
+        let model = ready()
+        let restore = keepingTheStoredList(model)
+        defer { restore() }
+        // The spelling a panel would hand over for the temporary folder,
+        // which the tree holds resolved.
+        model.exclude(root.appendingPathComponent("projects/keep-out").path)
+
+        let projects = try node(model, "projects")
+        let state = model.tickState(projects)
+        XCTAssertFalse(state.ticked)
+        XCTAssertEqual(state.refusal, L10n.shared[.refuseHoldsExcluded],
+                       "the folder holding a never-touch path could be ticked")
+        model.toggleChecked(projects)
+        XCTAssertEqual(model.checked, [])
+
+        // The folder on the list itself keeps its own reason.
+        XCTAssertEqual(model.tickState(try node(model, "projects/keep-out")).refusal,
+                       L10n.shared[.refuseExcluded])
+        // A sibling outside it is untouched by either rule.
+        XCTAssertNil(model.tickState(try node(model, "projects/old.bin")).refusal)
+
+        // And the planner answers the same for every row the screen offered.
+        let tree = try XCTUnwrap(model.tree)
+        for path in ["projects", "projects/keep-out", "projects/keep-out/notes.txt",
+                     "projects/old.bin"] {
+            let id = try node(model, path)
+            let dropped = tree.withStore { store -> Bool in
+                guard case .success(let plan) = TrashPlanner.plan(
+                    store: store, selected: [id], excluded: model.excludedPaths,
+                    volumeWithoutTrash: { _ in nil }) else { return false }
+                return plan.excluded == 1
+            }
+            XCTAssertEqual(dropped, model.isNeverTouch(id), "the tick and the planner disagree on \(path)")
+        }
+    }
+
+    /// Adding a folder to the list unticks what it covers, and a ticked parent
+    /// too: the planner would drop it.
+    func testAddingAFolderToTheListUnticksItsTickedParent() throws {
+        try write("projects/keep-out/notes.txt", 40_000)
+        let model = ready()
+        let restore = keepingTheStoredList(model)
+        defer { restore() }
+        let projects = try node(model, "projects")
+        model.toggleChecked(projects)
+        XCTAssertEqual(model.checked, [projects])
+        model.exclude(root.appendingPathComponent("projects/keep-out").path)
+        XCTAssertEqual(model.checked, [], "a ticked parent of a never-touch folder stayed ticked")
+    }
+
     /// The same through the one-item sheet.
     func testAFileRewrittenWhileTheSheetIsUpIsNotTrashed() throws {
         try write("draft.bin", 400_000)

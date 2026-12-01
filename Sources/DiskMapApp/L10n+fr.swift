@@ -36,6 +36,7 @@ extension L10n {
         .atLeast100MB: "100 Mo et plus",
         .atLeast1GB: "1 Go et plus",
         .anyTime: "Toute date",
+        .refuseHoldsExcluded: "Ce dossier contient un élément de la liste « Ne jamais toucher »",
         .lastWeek: "7 derniers jours",
         .lastMonth: "30 derniers jours",
         .lastYear: "12 derniers mois",

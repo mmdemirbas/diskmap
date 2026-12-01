@@ -371,7 +371,7 @@ struct TrashConfirmView: View {
                 .foregroundStyle(going ? AnyShapeStyle(Color.red)
                                        : AnyShapeStyle(blocked ? .tertiary : .secondary))
                 .onTapGesture { if !blocked { model.toggleChecked(member.node) } }
-                .tip(neverTouch ? loc[.refuseExcluded]
+                .tip(neverTouch ? model.neverTouchReason(member.node)
                                  : (blocked ? loc[.keepsOneCopy] : loc[.tickToChange]))
 
             Text(going ? loc[.willBeTrashed] : loc[.willStay])

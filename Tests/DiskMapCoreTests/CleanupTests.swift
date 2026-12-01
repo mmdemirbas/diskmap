@@ -117,6 +117,19 @@ final class CleanupTests: XCTestCase {
                      "a file under a never-touch folder was suggested for the Trash")
     }
 
+    /// The planner drops a folder holding a never-touch path, so offering it
+    /// here would be a suggestion the Trash then refuses.
+    func testAFolderHoldingANeverTouchPathIsNotSuggested() throws {
+        try write(".m2/settings.xml", 200)
+        try write(".m2/repository/org/thing.jar", 40_000)
+        try write(".m2/repository/mine/keep.jar", 40_000)
+        store = DiskScanner().scan(ScanOptions(rootPath: root.path)).store
+        let found = Cleanup.suggest(store: store, root: 0, thresholds: small,
+                                    excluding: [store.path(0) + "/.m2/repository/mine"])
+        XCTAssertNil(found.first { $0.kind == .buildOutput },
+                     "a folder holding a never-touch path was suggested")
+    }
+
     func testInstallersAreFoundByExtension() throws {
         try write("Downloads/thing.dmg", 40_000)
         try write("Downloads/notes.txt", 40_000)
