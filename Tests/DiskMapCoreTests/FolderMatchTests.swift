@@ -210,6 +210,71 @@ final class FolderMatchTests: XCTestCase {
                       + "copies of each other, with \(exact.first?.reclaimable ?? 0) bytes to "
                       + "reclaim")
     }
+
+    /// A link's target is bytes, like a name, and need not be UTF-8: APFS
+    /// refuses such a *name* but stores such a *target* as given. Foundation
+    /// reads a target that does not decode as an empty string, so two links
+    /// pointing at different places hashed equal and their folders were
+    /// offered as copies — and the folder comparison called the links the
+    /// same, so a mirror would leave the wrong one in place.
+    func testLinksWhoseTargetsAreNotUTF8AreToldApart() throws {
+        let a = root.appendingPathComponent("backup-a/app")
+        let b = root.appendingPathComponent("backup-b/app")
+        for base in [a, b] {
+            try fm.createDirectory(at: base, withIntermediateDirectories: true)
+            try Data(repeating: 1, count: 400_000).write(to: base.appendingPathComponent("bundle.bin"))
+        }
+        try link(a.appendingPathComponent("current").path, to: [0x72, 0x2F, 0xFF])
+        try link(b.appendingPathComponent("current").path, to: [0x72, 0x2F, 0xFE])
+        defer { try? fm.removeItem(at: root) }
+
+        let store = DiskScanner().scan(ScanOptions(rootPath: root.path)).store
+        // By the resolved folder: resolving the link's own path would follow
+        // the link, to a target that does not exist.
+        func node(_ base: URL) throws -> Int32 {
+            try XCTUnwrap(store.find(path: (canonicalPath(base.path) ?? base.path) + "/current"))
+        }
+        let left = try node(a), right = try node(b)
+        XCTAssertEqual(FolderMatches.linkTarget(store, left), [0x72, 0x2F, 0xFF])
+        XCTAssertNotEqual(FolderMatches.linkTarget(store, left),
+                          FolderMatches.linkTarget(store, right))
+
+        let exact = FolderMatches.find(store: store, root: 0, minimumSize: 100_000)
+            .filter { $0.exact && $0.nodes.count == 2 }
+        XCTAssertTrue(exact.isEmpty,
+                      "two folders whose links point at different non-UTF-8 targets are offered as copies")
+
+        switch FolderDiff.compare(left: a.path, right: b.path) {
+        case .success(let comparison):
+            XCTAssertEqual(comparison.summary.differing, 1, "the comparison called the two links the same")
+        case .failure(let refusal):
+            XCTFail("comparison refused: \(refusal)")
+        }
+    }
+
+    /// A link that cannot be read is not the same as another one that cannot:
+    /// nothing is known about either, and "identical" is a claim.
+    func testTwoLinksThatCannotBeReadAreNotCalledTheSame() throws {
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        try fm.createSymbolicLink(atPath: root.appendingPathComponent("l1").path,
+                                  withDestinationPath: "same")
+        try fm.createSymbolicLink(atPath: root.appendingPathComponent("l2").path,
+                                  withDestinationPath: "same")
+        let store = DiskScanner().scan(ScanOptions(rootPath: root.path)).store
+        let l1 = try XCTUnwrap(store.find(path: (canonicalPath(root.path) ?? root.path) + "/l1"))
+        try fm.removeItem(at: root.appendingPathComponent("l1"))
+        XCTAssertNil(FolderMatches.linkTarget(store, l1))
+    }
+
+    /// `symlink` with the target as raw bytes: no Foundation call takes them.
+    private func link(_ path: String, to target: [UInt8]) throws {
+        let rc = (target + [0]).withUnsafeBytes { raw in
+            symlink(raw.baseAddress!.assumingMemoryBound(to: CChar.self), path)
+        }
+        guard rc == 0 else {
+            throw XCTSkip("this volume would not store the link: \(String(cString: strerror(errno)))")
+        }
+    }
 }
 
 final class DeepVerifyTests: XCTestCase {

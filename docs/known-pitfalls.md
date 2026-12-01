@@ -115,6 +115,16 @@ So paths are carried as bytes (`RawPath`) from the directory listing to the
   A folder measured on its own by the live path counts what a whole scan
   counts (**run**, `testASubtreeScanCountsWhatAWholeScanCounts`).
 
+- **A link's target** is bytes too, and APFS does not check it: `symlink`
+  with 0xFF in the target succeeds, where the same byte in a name fails
+  (**run**). Foundation reads such a target as an empty string, so two links
+  pointing at different places were one link to the copy hunt and to the
+  folder comparison — two backups were offered as copies, and a mirror would
+  have kept the wrong link. The target is now read with `readlink` on the
+  link's own path bytes, compared as bytes, and a link that cannot be read is
+  called the same as nothing (**run**,
+  `testLinksWhoseTargetsAreNotUTF8AreToldApart`, on APFS).
+
 The name cannot be created on this machine, so the tests put the bytes into the
 store directly, which is what a share serving them would have handed the walk.
 One test asserts the volume still refuses, so that if it ever stops the gap in

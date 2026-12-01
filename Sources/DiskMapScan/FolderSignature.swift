@@ -92,8 +92,13 @@ public enum FolderMatches {
         guard store.flagSet(id).contains(.symlink) else {
             return mix(UInt64(bitPattern: store.totalLogical[Int(id)]))
         }
+        // A link that cannot be read is like no other: nothing is known about
+        // it, and two unknowns hashing equal would make their folders copies.
+        guard let target = linkTarget(store, id) else {
+            return mix(UInt64(bitPattern: Int64(id)) ^ 0xDEAD_11CC_DEAD_11CC)
+        }
         var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-        for byte in linkTarget(store, id).utf8 {
+        for byte in target {
             hash = (hash ^ UInt64(byte)) &* 0x100_0000_01b3
         }
         // Salted, so a link can never hash equal to a file that happens to be
@@ -101,8 +106,23 @@ public enum FolderMatches {
         return mix(hash ^ 0x5EED_C0DE_5EED_C0DE)
     }
 
-    public static func linkTarget(_ store: NodeStore, _ node: Int32) -> String {
-        (try? FileManager.default.destinationOfSymbolicLink(atPath: store.path(node))) ?? ""
+    /// The bytes a link holds, or nil when it cannot be read.
+    ///
+    /// Bytes, like a name, and read with `readlink` on the link's own path
+    /// bytes. Foundation took both as text: a target that is not UTF-8 —
+    /// which APFS stores as given, though it refuses such a name — came back
+    /// as an empty string, so two links pointing at different places were the
+    /// same link; and a link whose own name is not UTF-8 was looked up by a
+    /// path holding U+FFFD, which names nothing.
+    public static func linkTarget(_ store: NodeStore, _ node: Int32) -> [UInt8]? {
+        var buffer = [UInt8](repeating: 0, count: Int(PATH_MAX) + 1)
+        let count = store.pathBytes(node).withCString { path in
+            buffer.withUnsafeMutableBytes { out in
+                readlink(path, out.baseAddress!.assumingMemoryBound(to: CChar.self), out.count)
+            }
+        }
+        guard count >= 0 else { return nil }
+        return Array(buffer.prefix(count))
     }
 
     public static func signatures(_ store: NodeStore,

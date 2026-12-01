@@ -473,14 +473,13 @@ public final class DiffTree: @unchecked Sendable {
         let rightIsLink = right.flagSet(r).contains(.symlink)
         if leftIsLink != rightIsLink { return .typeClash }
         if leftIsLink {
-            return DiffTree.linkTarget(left, l) == DiffTree.linkTarget(right, r)
-                ? .identical : .differs
+            // Compared as bytes; a link that cannot be read is not called the
+            // same as anything, since "identical" is what lets a sync skip it.
+            guard let leftTarget = FolderMatches.linkTarget(left, l),
+                  let rightTarget = FolderMatches.linkTarget(right, r) else { return .differs }
+            return leftTarget == rightTarget ? .identical : .differs
         }
         return left.totalLogical[Int(l)] == right.totalLogical[Int(r)] ? .identical : .differs
-    }
-
-    static func linkTarget(_ store: NodeStore, _ node: Int32) -> String {
-        FolderMatches.linkTarget(store, node)
     }
 
     /// True when the ignore patterns kept something out of this item's subtree.
