@@ -481,6 +481,73 @@ extension TrashPlanTests {
         XCTAssertTrue(review.isEmpty, "the review offered what the plan will not do")
     }
 
+    /// The list holds what a person picked; the tree holds what the walk
+    /// resolved. A temporary folder is reached through /var -> /private/var,
+    /// and the list may hold the unresolved spelling — a path typed into the
+    /// panel's Go to Folder, or saved by an older version. Compared as text,
+    /// the file the user said never to touch was planned for the Trash.
+    func testANeverTouchPathSpelledThroughASymlinkStillCovers() throws {
+        try write("keep-out/big.bin", 40_000)
+        try write("ordinary/big.bin", 40_000)
+        scan()
+        let unresolved = root.appendingPathComponent("keep-out").path
+        XCTAssertNotEqual(unresolved, real("keep-out"), "the fixture no longer goes through a symlink")
+        let plan = try success(TrashPlanner.plan(
+            store: store,
+            selected: [try node("keep-out/big.bin"), try node("ordinary/big.bin")],
+            excluded: [unresolved]))
+        XCTAssertEqual(plan.items.map(\.path), [real("ordinary/big.bin")],
+                       "a never-touch path spelled through a symlink was planned for the Trash")
+        XCTAssertEqual(plan.excluded, 1)
+        XCTAssertTrue(TrashPlanner.review(store: store, selected: [try node("keep-out/big.bin")],
+                                          excluded: [unresolved]).isEmpty)
+    }
+
+    /// A scan of the startup disk walks the Data volume, so the tree holds
+    /// `/System/Volumes/Data/Users/...` while a panel, a drop and Finder all
+    /// say `/Users/...`. `realpath` does not cross a firmlink, so resolving
+    /// alone does not make the two agree. Here the tree is rooted at the Data
+    /// spelling of the fixture and the list holds the one a panel returns.
+    func testANeverTouchPathMatchesTheDataVolumeSpellingOfTheTree() throws {
+        try write("keep-out/big.bin", 40_000)
+        try write("ordinary/big.bin", 40_000)
+        let onData = RootSet.startupDataVolume + real("")
+        store = DiskScanner().scan(ScanOptions(rootPath: onData)).store
+        XCTAssertEqual(store.path(0), onData, "the tree is no longer held in the Data spelling")
+        let keep = try XCTUnwrap(store.find(path: onData + "/keep-out/big.bin"))
+        let ordinary = try XCTUnwrap(store.find(path: onData + "/ordinary/big.bin"))
+        let plan = try success(TrashPlanner.plan(store: store, selected: [keep, ordinary],
+                                                 excluded: [real("keep-out")]))
+        XCTAssertEqual(plan.items.map(\.name), ["big.bin"])
+        XCTAssertEqual(plan.excluded, 1,
+                       "a never-touch path a panel returned did not cover the startup disk's tree")
+
+        // And the other way round: a list entry in the Data spelling (one
+        // taken from such a tree) covers a tree rooted at the usual one.
+        scan()
+        let plan2 = try success(TrashPlanner.plan(
+            store: store, selected: [try node("keep-out/big.bin"), try node("ordinary/big.bin")],
+            excluded: [onData + "/keep-out"]))
+        XCTAssertEqual(plan2.excluded, 1)
+    }
+
+    /// The panel returns the case the disk holds, but a list saved by hand or
+    /// by an older version may not; the volume treats the two as one folder.
+    func testANeverTouchPathInAnotherCaseStillCoversOnACaseInsensitiveVolume() throws {
+        try write("keep-out/big.bin", 40_000)
+        try write("ordinary/big.bin", 40_000)
+        scan()
+        let shouted = root.appendingPathComponent("KEEP-OUT").path
+        guard fm.fileExists(atPath: shouted) else {
+            throw XCTSkip("the temporary folder's volume tells cases apart")
+        }
+        let plan = try success(TrashPlanner.plan(
+            store: store,
+            selected: [try node("keep-out/big.bin"), try node("ordinary/big.bin")],
+            excluded: [shouted]))
+        XCTAssertEqual(plan.excluded, 1)
+    }
+
     func testAnExcludedItemIsNotEvenShownAsADecision() throws {
         try write("keep-out/big.bin", 40_000)
         scan()

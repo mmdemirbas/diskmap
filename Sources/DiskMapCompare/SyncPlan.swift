@@ -445,15 +445,14 @@ public enum SyncPlanner {
             // source does not happen to have, which on a startup disk is the
             // operating system.
             if DiskScanner.isVolumeRoot(target) { return .wouldWriteToAVolumeRoot(target) }
-            // Resolved, because the never-touch list holds paths the user
-            // picked and these are paths the walk produced: /var and
-            // /private/var are the same folder, and a guard that misses that
-            // is a guard that is silently absent.
-            for raw in excluded {
-                let path = canonicalPath(raw) ?? raw
-                if FolderDiff.isInside(target, path) || FolderDiff.isInside(path, target) {
-                    return .onTheNeverTouchList(raw)
-                }
+            // In one spelling, because the never-touch list holds paths the
+            // user picked and these are paths the walk produced: /var and
+            // /private/var are the same folder, and so are /Users and its
+            // Data volume spelling, which a comparison started from a
+            // startup-disk scan carries. A guard that misses that is a guard
+            // that is silently absent.
+            for raw in excluded where NeverTouch.touches(target, [NeverTouch.form(raw)]) {
+                return .onTheNeverTouchList(raw)
             }
         }
 

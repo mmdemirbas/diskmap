@@ -103,6 +103,20 @@ final class CleanupTests: XCTestCase {
         XCTAssertGreaterThan(trash.bytes, 0)
     }
 
+    /// The never-touch list holds what a person picked, which may be the
+    /// unresolved spelling of a folder the tree holds resolved.
+    func testANeverTouchPathSpelledThroughASymlinkHidesTheSuggestion() throws {
+        try write("Downloads/thing.dmg", 40_000)
+        store = DiskScanner().scan(ScanOptions(rootPath: root.path)).store
+        let unresolved = root.appendingPathComponent("Downloads").path
+        XCTAssertNotEqual(unresolved, store.path(0) + "/Downloads",
+                          "the fixture no longer goes through a symlink")
+        let found = Cleanup.suggest(store: store, root: 0, thresholds: small,
+                                    excluding: [unresolved])
+        XCTAssertNil(found.first { $0.kind == .installers },
+                     "a file under a never-touch folder was suggested for the Trash")
+    }
+
     func testInstallersAreFoundByExtension() throws {
         try write("Downloads/thing.dmg", 40_000)
         try write("Downloads/notes.txt", 40_000)

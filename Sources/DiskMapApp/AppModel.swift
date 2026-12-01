@@ -774,18 +774,24 @@ final class AppModel: ObservableObject {
     }
     @Published var showExclusions = false
     static let exclusionsKey = "excludedPaths"
+    /// In the one spelling every check compares (`NeverTouch.form`), whatever
+    /// an older version saved.
     static func loadExclusions() -> [String] {
-        UserDefaults.standard.stringArray(forKey: exclusionsKey) ?? []
+        NeverTouch.forms(UserDefaults.standard.stringArray(forKey: exclusionsKey) ?? []).sorted()
     }
 
-    func exclude(_ path: String) {
+    /// Whatever spelling the path arrives in — a panel, a row in the tree,
+    /// which on a startup-disk scan is the Data volume's — it is stored in the
+    /// one every check compares.
+    func exclude(_ rawPath: String) {
+        let path = NeverTouch.form(rawPath)
         guard !excludedPaths.contains(path) else { return }
         excludedPaths.append(path)
         excludedPaths.sort()
         // Anything already ticked under it stops being a target.
         if let tree {
             let inside = tree.withStore { store in
-                checked.filter { RootSet.isInside(store.path($0), path) }
+                checked.filter { NeverTouch.covers(store.path($0), [path]) }
             }
             checked.subtract(inside)
         }
@@ -1808,7 +1814,7 @@ final class AppModel: ObservableObject {
     func isNeverTouch(_ node: Int32) -> Bool {
         guard let tree, !excludedPaths.isEmpty else { return false }
         let path = tree.withStore { $0.path(node) }
-        return excludedPaths.contains { RootSet.isInside(path, $0) }
+        return NeverTouch.covers(path, excludedPaths)
     }
 
     /// Keeps exactly this copy and removes the others in its group. One click

@@ -245,6 +245,31 @@ final class SyncPlanTests: XCTestCase {
         XCTAssertNil(try self.refusal(.mirrorRightToLeft, excluded: [right.path]))
     }
 
+    /// A comparison started from a folder in a startup-disk scan carries the
+    /// Data volume's spelling (`/System/Volumes/Data/private/var/...`), which
+    /// `realpath` keeps; the list holds the one a panel returns. The guard
+    /// resolved the list's side only, so the two never met.
+    func testAnExcludedTargetIsRefusedWhicheverSpellingTheComparisonCarries() throws {
+        try write(left, "a.txt", bytes: 10)
+        let onData = RootSet.startupDataVolume
+        let comparison: FolderComparison
+        switch FolderDiff.compare(left: onData + left.path, right: onData + right.path) {
+        case .success(let c): comparison = c
+        case .failure(let f): return XCTFail("comparison refused: \(f)")
+        }
+        XCTAssertEqual(comparison.right, onData + right.path,
+                       "the comparison no longer carries the Data spelling")
+        switch SyncPlanner.plan(comparison, direction: .mirrorLeftToRight, excluded: [right.path]) {
+        case .success: XCTFail("a mirror onto a never-touch folder was planned")
+        case .failure(let f): XCTAssertEqual(f, .onTheNeverTouchList(right.path))
+        }
+
+        // The list's own unresolved spelling, through /var.
+        let unresolved = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent(root.lastPathComponent).appendingPathComponent("right").path
+        XCTAssertNotNil(try refusal(.mirrorLeftToRight, excluded: [unresolved]))
+    }
+
     func testTwoFoldersThatAlreadyMatchProduceNoPlan() throws {
         try write(left, "a.txt", bytes: 10)
         try write(right, "a.txt", bytes: 10)

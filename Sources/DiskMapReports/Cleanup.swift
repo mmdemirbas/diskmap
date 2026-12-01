@@ -117,10 +117,11 @@ public enum Cleanup {
 
         // A path the user put on the never-touch list is not a suggestion.
         if !excluding.isEmpty {
+            let excluding = NeverTouch.forms(excluding)
             out = out.compactMap { suggestion in
                 var kept = suggestion
                 func allowed(_ node: Int32) -> Bool {
-                    !excluding.contains { RootSet.isInside(store.path(node), $0) }
+                    !NeverTouch.covers(store.path(node), excluding)
                 }
                 kept.nodes = suggestion.nodes.filter(allowed)
                 kept.rest = suggestion.rest.filter(allowed)

@@ -129,6 +129,9 @@ public enum TrashPlanner {
                             volumeWithoutTrash: ([URL]) -> String? = FileActions.volumeWithoutTrash)
         -> Result<TrashPlan, TrashRefusal> {
         guard !selected.isEmpty else { return .failure(.nothingSelected) }
+        // The list as a person picked it, put in the spelling the tree's paths
+        // are compared in, once per plan.
+        let excluded = NeverTouch.forms(excluded)
 
         // A firmlinked tree stores one form of a path and shows another, so
         // containment is checked against both spellings of every root.
@@ -156,7 +159,7 @@ public enum TrashPlanner {
             if macOSDependsOn(path) { return .failure(.macOSDependsOnIt(path)) }
             // A path on the never-touch list is dropped rather than refused:
             // the rest of a selection is still perfectly actionable.
-            if touchesNeverTouch(path, excluded) { plan.excluded += 1; continue }
+            if NeverTouch.touches(path, excluded) { plan.excluded += 1; continue }
             guard path.hasPrefix("/"), !path.contains("/../"),
                   rootForms.contains(where: { RootSet.isInside(path, $0) }) else {
                 return .failure(.outsideTheScannedTree(path))
@@ -253,6 +256,7 @@ public enum TrashPlanner {
                               groups: [[Int32]] = [],
                               syncRoots: SyncRoots = SyncRoots(roots: []),
                               excluded: [String] = []) -> [ReviewGroup] {
+        let excluded = NeverTouch.forms(excluded)
         var out: [ReviewGroup] = []
         var accounted = Set<Int32>()
 
@@ -267,7 +271,7 @@ public enum TrashPlanner {
 
         for node in selected.sorted() where !accounted.contains(node) {
             guard let only = member(store, node, syncRoots),
-                  !touchesNeverTouch(only.path, excluded) else { continue }
+                  !NeverTouch.touches(only.path, excluded) else { continue }
             out.append(ReviewGroup(id: key([node]), name: only.name,
                                    members: [only], isCopyGroup: false))
         }
@@ -275,12 +279,6 @@ public enum TrashPlanner {
         // Biggest decision first, measured by what removing the extras frees.
         out.sort { weight($0, selected) > weight($1, selected) }
         return out
-    }
-
-    /// On the never-touch list, or a folder holding something that is:
-    /// trashing a folder takes everything in it.
-    static func touchesNeverTouch(_ path: String, _ excluded: [String]) -> Bool {
-        excluded.contains { RootSet.isInside(path, $0) || RootSet.isInside($0, path) }
     }
 
     private static func weight(_ group: ReviewGroup, _ selected: Set<Int32>) -> Int64 {

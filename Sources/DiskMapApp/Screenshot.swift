@@ -213,7 +213,7 @@ enum OffscreenRenderer {
                                                renderMode: true)
                 .environment(\.colorScheme, scheme))
         } else if env["DISKMAP_SHEET"] == "exclusions" {
-            model.excludedPaths = (env["DISKMAP_EXCLUDED"] ?? "").split(separator: ":").map(String.init)
+            model.excludedPaths = NeverTouch.forms((env["DISKMAP_EXCLUDED"] ?? "").split(separator: ":").map(String.init))
             view = AnyView(ExclusionsView(model: model).environment(\.colorScheme, scheme))
         } else if env["DISKMAP_SHEET"] == "changes", let tree = model.tree {
             model.currentDigest = tree.withStore { DiskDigest.of(store: $0, stats: tree.stats) }
@@ -267,7 +267,7 @@ enum OffscreenRenderer {
             model.panel = .duplicates
             // Same knob the exclusions sheet reads, so the never-touch line on
             // this screen can be rendered at all rather than only reasoned about.
-            model.excludedPaths = (env["DISKMAP_EXCLUDED"] ?? "").split(separator: ":").map(String.init)
+            model.excludedPaths = NeverTouch.forms((env["DISKMAP_EXCLUDED"] ?? "").split(separator: ":").map(String.init))
             model.refreshSummarySync()
             if env["DISKMAP_REVIEW_ALL"] != nil {
                 // The long form of the screen: every set of copies at once,
