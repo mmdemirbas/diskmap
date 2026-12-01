@@ -784,22 +784,74 @@ final class Counter: @unchecked Sendable {
 /// The question a battery complaint actually asks is what share of wall clock
 /// the app spends working when nobody has touched it. Scans the tree, watches
 /// it for a while, and reports the duty cycle and how far the store drifted.
-func cmdLive(_ path: String, _ seconds: Int) {
+///
+/// `--churn` makes the changes itself, at a steady rate, in a fixture made by
+/// `dmbench fixture` and nowhere else: a new file in a random folder every
+/// ten milliseconds, and the oldest such file removed once a folder holds
+/// more than five. Every one rebuilds that folder's child block, which is
+/// the growth compaction exists for. `--compact[=floor]` compacts whenever
+/// the tree says it is due, as the app does, with the floor given (the
+/// standard million is out of reach for a fixture).
+func cmdLive(_ path: String, _ seconds: Int, churn: Bool, compactFloor: Int?) {
+    if churn, !FileManager.default.fileExists(atPath: path + "/" + fixtureMarker) {
+        print("refusing to churn \(path): not a fixture made by `dmbench fixture`")
+        return
+    }
     print("scanning \(path) ...")
     let result = DiskScanner().scan(ScanOptions(rootPath: path))
     let tree = LiveTree(result: result)
     let startNodes = result.store.count
-    print("  \(startNodes.formatted()) nodes; watching for \(seconds)s\n")
+    let baseline = Telemetry.footprintBytes()
+    print("  \(startNodes.formatted()) nodes; watching for \(seconds)s"
+          + (churn ? ", churning" : "")
+          + (compactFloor.map { ", compacting past \($0.formatted()) dead rows" } ?? "") + "\n")
 
     let ticks = Counter()
     tree.onChange = { ticks.bump() }
+    let compactions = CompactionLog()
+    if let floor = compactFloor {
+        tree.compactionPolicy = .init(floor: floor, ratio: LiveTree.CompactionPolicy.standard.ratio)
+        tree.onCompactionDue = { [weak tree] in
+            guard let tree, compactions.begin() else { return }
+            // Off the apply queue, which is the one asking.
+            DispatchQueue.global(qos: .utility).async {
+                defer { compactions.end() }
+                let ready = DispatchSemaphore(value: 0)
+                let box = PreparedBox()
+                tree.prepareCompaction { box.value = $0; ready.signal() }
+                ready.wait()
+                guard let prepared = box.value else { return }
+                let t0 = DispatchTime.now().uptimeNanoseconds
+                while true {
+                    switch tree.tryCommit(prepared) {
+                    case .committed:
+                        let commit = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6
+                        compactions.add(prepareMs: prepared.prepareSeconds * 1000, commitMs: commit,
+                                        before: prepared.rowsBefore, after: prepared.rowsAfter)
+                        return
+                    case .stale: return
+                    case .busy: usleep(1000)
+                    }
+                }
+            }
+        }
+    }
     tree.startWatching()
+    let churner = churn ? FixtureChurner(root: path) : nil
+    churner?.start()
 
     var cpuBefore = rusage()
     getrusage(RUSAGE_SELF, &cpuBefore)
     let t0 = Date()
     let deadline = t0.addingTimeInterval(TimeInterval(seconds))
-    while Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.5)) }
+    var peakNodes = startNodes
+    var peakFootprint = Telemetry.footprintBytes() - baseline
+    while Date() < deadline {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        peakNodes = max(peakNodes, tree.withStore { $0.count })
+        peakFootprint = max(peakFootprint, Telemetry.footprintBytes() - baseline)
+    }
+    churner?.stop()
     var cpuAfter = rusage()
     getrusage(RUSAGE_SELF, &cpuAfter)
     tree.stopWatching()
@@ -811,10 +863,115 @@ func cmdLive(_ path: String, _ seconds: Int) {
     let endNodes = tree.withStore { $0.count }
     print(String(format: "  CPU %.1fs over %.0fs wall = %.1f%% of one core",
                  cpu, wall, cpu / wall * 100))
-    print("  \(tree.changeCount) tree changes, \(ticks.value) UI notifications")
+    print("  \(tree.changeCount) tree changes, \(ticks.value) UI notifications"
+          + (churner.map { ", \($0.events) changes made" } ?? ""))
     print("  store \(startNodes.formatted()) -> \(endNodes.formatted()) nodes "
-          + "(+\(fmt(Int64(endNodes - startNodes) * 39)) of rows)")
+          + "(+\(fmt(Int64(endNodes - startNodes) * 39)) of rows), peak \(peakNodes.formatted()), "
+          + "\(tree.deadNodes.formatted()) dead at the end")
+    print("  footprint +\(fmt(Telemetry.footprintBytes() - baseline)) at the end, "
+          + "peak +\(fmt(peakFootprint)) over the scanned tree")
+    if compactFloor != nil { compactions.printSummary() }
     print(String(format: "  next debounce would be %.2fs", tree.flushDelay))
+}
+
+/// Every compaction `dmbench live --compact` made, for the summary.
+final class CompactionLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var running = false
+    private var rows: [(prepareMs: Double, commitMs: Double, before: Int, after: Int)] = []
+
+    func begin() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if running { return false }
+        running = true
+        return true
+    }
+
+    func end() { lock.lock(); running = false; lock.unlock() }
+
+    func add(prepareMs: Double, commitMs: Double, before: Int, after: Int) {
+        lock.lock(); rows.append((prepareMs, commitMs, before, after)); lock.unlock()
+    }
+
+    func printSummary() {
+        lock.lock(); let all = rows; lock.unlock()
+        print("  \(all.count) compactions")
+        guard !all.isEmpty else { return }
+        func median(_ v: [Double]) -> Double { let s = v.sorted(); return s[s.count / 2] }
+        print(String(format: "  prepare median %.1f ms (max %.1f), commit median %.2f ms (max %.2f)",
+                     median(all.map(\.prepareMs)), all.map(\.prepareMs).max()!,
+                     median(all.map(\.commitMs)), all.map(\.commitMs).max()!))
+        let shown = all.prefix(6).map { "\($0.before.formatted())->\($0.after.formatted())" }
+        print("  rows per compaction: \(shown.joined(separator: ", "))" + (all.count > 6 ? ", ..." : ""))
+    }
+}
+
+final class PreparedBox: @unchecked Sendable { var value: LiveTree.PreparedCompaction? }
+
+/// The file `dmbench fixture` leaves behind, and the only thing `--churn`
+/// will write next to.
+let fixtureMarker = ".dmbench-fixture"
+
+/// A folder of folders of small files, made fresh, for `live --churn`.
+func cmdFixture(_ path: String, folders: Int, files: Int) {
+    let fm = FileManager.default
+    if let existing = try? fm.contentsOfDirectory(atPath: path), !existing.isEmpty {
+        print("refusing: \(path) exists and is not empty")
+        return
+    }
+    do {
+        try fm.createDirectory(atPath: path, withIntermediateDirectories: true)
+        let bytes = Data(count: 100)
+        for f in 0..<folders {
+            let dir = path + "/d\(f)"
+            try fm.createDirectory(atPath: dir, withIntermediateDirectories: false)
+            for i in 0..<files { try bytes.write(to: URL(fileURLWithPath: dir + "/f\(i)")) }
+        }
+        try Data().write(to: URL(fileURLWithPath: path + "/" + fixtureMarker))
+        print("made \(folders) folders of \(files) files in \(path)")
+    } catch {
+        print("failed: \(error)")
+    }
+}
+
+/// Changes a fixture at a steady rate, from its own thread, with a fixed
+/// seed so two runs make the same changes.
+final class FixtureChurner: @unchecked Sendable {
+    private let folders: [String]
+    private let lock = NSLock()
+    private var stopped = false
+    private var made = 0
+
+    init(root: String) {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: root)) ?? []
+        folders = names.filter { $0.hasPrefix("d") }.sorted().map { root + "/" + $0 }
+    }
+
+    var events: Int { lock.lock(); defer { lock.unlock() }; return made }
+
+    func start() { Thread { [self] in run() }.start() }
+
+    func stop() { lock.lock(); stopped = true; lock.unlock() }
+
+    private func run() {
+        var state: UInt64 = 0x9E37_79B9_7F4A_7C15
+        var extras: [String: [String]] = [:]
+        var seq = 0
+        let bytes = Data(count: 100)
+        while true {
+            lock.lock(); let done = stopped; lock.unlock()
+            if done || folders.isEmpty { return }
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            let dir = folders[Int(state >> 33) % folders.count]
+            seq += 1
+            let file = dir + "/c\(seq)"
+            try? bytes.write(to: URL(fileURLWithPath: file))
+            extras[dir, default: []].append(file)
+            if extras[dir]!.count > 5 { try? FileManager.default.removeItem(atPath: extras[dir]!.removeFirst()) }
+            lock.lock(); made += 1; lock.unlock()
+            usleep(10_000)
+        }
+    }
 }
 
 /// Times a folder comparison, and separates the two halves of the cost:
@@ -897,8 +1054,18 @@ case "find": cmdFind(args.count > 2 ? args[2] : FileManager.default.homeDirector
                      args.count > 3 ? args[3] : "node_modules")
 case "churn": cmdChurn(args.count > 2 ? args[2] : FileManager.default.homeDirectoryForCurrentUser.path,
                        args.count > 3 ? (Int(args[3]) ?? 120) : 120)
-case "live": cmdLive(args.count > 2 ? args[2] : FileManager.default.homeDirectoryForCurrentUser.path,
-                     args.count > 3 ? (Int(args[3]) ?? 120) : 120)
+case "live":
+    let flags = args.dropFirst(2).filter { $0.hasPrefix("--") }
+    let rest = args.dropFirst(2).filter { !$0.hasPrefix("--") }
+    let compact = flags.first { $0.hasPrefix("--compact") }.map {
+        $0.split(separator: "=").dropFirst().first.flatMap { Int($0) } ?? LiveTree.CompactionPolicy.standard.floor
+    }
+    cmdLive(rest.first ?? FileManager.default.homeDirectoryForCurrentUser.path,
+            rest.dropFirst().first.flatMap { Int($0) } ?? 120,
+            churn: flags.contains("--churn"), compactFloor: compact)
+case "fixture": cmdFixture(args.count > 2 ? args[2] : "tmp/fixture",
+                           folders: args.count > 3 ? (Int(args[3]) ?? 200) : 200,
+                           files: args.count > 4 ? (Int(args[4]) ?? 500) : 500)
 case "linkcost": cmdLinkCost(args.count > 2 ? args[2] : FileManager.default.homeDirectoryForCurrentUser.path,
                              args.count > 3 ? (Int(args[3]) ?? 2000) : 2000)
 case "relistcost": cmdRelistCost(args.count > 2 ? (Int(args[2]) ?? 8) : 8,
@@ -914,5 +1081,5 @@ default: print("usage: dmbench [volume | validate <path> | scan <path> [path...]
                + " | dupes <path> | compare <left> <right> [--verify]"
                + " | verify <path> <path> | verifytop <path> [GB]"
                + " | cleanup <path> | snapshot <path> [dir] | changes <path> [dir]"
-               + " | table <path> [rows] | content <path> | find <path> <needle> | churn <path> [seconds] | live <path> [seconds] | relistcost [entries] [runs] | linkcost <path> [links] | metrics [n]]")
+               + " | table <path> [rows] | content <path> | find <path> <needle> | churn <path> [seconds] | live <path> [seconds] [--churn] [--compact[=floor]] | fixture <dir> [folders] [files] | relistcost [entries] [runs] | linkcost <path> [links] | metrics [n]]")
 }
