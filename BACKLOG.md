@@ -44,9 +44,10 @@ Needs a decision from the owner (the sale document has the options):
 
 Left open by this round:
 
-- **None of the new UI has been seen in the running app**: the Help menu, the
-  report window and its four actions, the crash banner, the dimmed rows,
+- **Most of the new UI has not been seen in the running app**: the report
+  window's text and its four actions, the crash banner, the dimmed rows,
   expand-all, the Spotlight "did not answer" state. Renders and tests only.
+  The Help menu and the report window opening were seen (table at the end).
 - Compaction's prepare time and memory peak on a 15-25 M-row store are
   estimated, not measured; `metrics.jsonl` records `remapMs` from now on.
 - Whether macOS delivers MetricKit crash diagnostics to this app is unchecked;
@@ -203,6 +204,7 @@ working. Empty rows are not failures; they are things nobody has looked at yet.
 
 | What | When | By whom |
 |---|---|---|
+| Installed build is current (0.1.0 build 223, through `c94134f`: problem reports, crash watch, compaction, the 2026-12-01 fixes). Help menu lists Report a Problem, Suggest an Idea, Ask a Question and the diagnostics log; Report a Problem opens its window; a clean quit leaves `quit` in the crash sentinel | 2026-12-01 | `install.sh --no-open`; System Events menu dump; CGWindowList (window "Sorun Bildir", 720×780; the display was asleep, so its contents were not read); the sentinel file read after quitting |
 | Installed build is current (through `7977e44`, hard links resolved from disk) | 2026-09-19 | install.sh; window seen `onscreen=1` via CGWindowList |
 | Installed build is current (through `d699035`: hard-link pass off the lock, network bytes on disk, Quick Look, Home target, Trash refusals) | 2026-09-28 | install.sh, no warnings; window seen `onscreen=1` via CGWindowList. Quick Look, the Home button and the refusals not yet tried by hand |
 | Installed build is current (through `97995ce`: map levels, legend highlight, Quick Look following the selection, Reduce Motion) | 2026-09-28 | install.sh, no warnings; window seen `onscreen=1` via CGWindowList. Checklist for trying it by hand: `diskmap/arsiv/atolye/raporlar/2026-09-28-diskmap-manual-checks.md` |
