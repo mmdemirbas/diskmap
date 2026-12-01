@@ -24,7 +24,13 @@ test:               ## Run the test suite
 	@swift test
 
 cli:                ## Build the diskmap command and put it on PATH
-	@swift build -c release --product diskmap
+	@# The plist carries the version for `diskmap --version`. Its name holds the
+	@# numbers so a new build number changes the link line, or SwiftPM would
+	@# keep the binary linked against the old plist.
+	@plist="$$(Scripts/version.sh --cli-plist \
+		"$(CURDIR)/.build/cli-plist/Info-$$(Scripts/version.sh | tr ' ' '-').plist")" \
+		&& swift build -c release --product diskmap \
+			-Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$$plist"
 	@mkdir -p "$$HOME/.local/bin"
 	@cp .build/release/diskmap "$$HOME/.local/bin/diskmap"
 	@echo "  installed $$HOME/.local/bin/diskmap"

@@ -13,12 +13,24 @@ cat <<'EOF'
 Assemble build/DiskMap.app from the SwiftPM build.
 
 USAGE
-    Scripts/build-app.sh [signing-identity]
+    Scripts/build-app.sh [signing-identity] [--support-email <address>] [--release]
 
     With no argument it uses "DiskMap Local Signing" when that certificate is
     in your keychain, and falls back to ad-hoc signing when it is not. An
     identity that is not in the keychain is refused rather than handed to
     codesign, which would otherwise fail after the build had already succeeded.
+
+    --support-email <address>  written to the app's Info.plist as DMSupportEmail,
+                               where the in-app report window finds it; without
+                               it the key is absent
+    --release                  for ./ctl release: an identity that is not in the
+                               keychain is an error instead of a fallback to
+                               ad-hoc, and a real identity signs with a secure
+                               timestamp, which notarization requires
+
+VERSION
+    CFBundleShortVersionString comes from the VERSION file and CFBundleVersion
+    from the commit count; Scripts/version.sh prints both.
 
 WHY THE IDENTITY MATTERS
     Full Disk Access is granted to a signed identity. Ad-hoc signatures change
@@ -41,9 +53,33 @@ fi
 #
 # Deliberately no -v: a self-signed certificate is listed as untrusted, and the
 # valid-only listing would hide an identity that signs perfectly well.
+REQUESTED_ID=""
+SUPPORT_EMAIL=""
+RELEASE=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --support-email)
+            [ $# -ge 2 ] || { echo "--support-email needs an address" >&2; exit 2; }
+            SUPPORT_EMAIL="$2"; shift 2 ;;
+        --release) RELEASE=1; shift ;;
+        -) REQUESTED_ID="-"; shift ;;
+        -*) echo "Unknown option: $1 (see --help)" >&2; exit 2 ;;
+        *) REQUESTED_ID="$1"; shift ;;
+    esac
+done
+# Checked here, not only by the caller: it is written into a plist unescaped.
+if [ -n "$SUPPORT_EMAIL" ] \
+   && ! [[ "$SUPPORT_EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; then
+    echo "'$SUPPORT_EMAIL' does not look like an e-mail address." >&2
+    exit 2
+fi
+
+read -r VERSION BUILD < <(Scripts/version.sh)
+COPYRIGHT="© 2026 Muhammed Demirbaş"
+
 DEFAULT_ID="DiskMap Local Signing"
-if [ $# -ge 1 ] && [ -n "$1" ]; then
-    IDENTITY="$1"
+if [ -n "$REQUESTED_ID" ]; then
+    IDENTITY="$REQUESTED_ID"
 elif security find-identity -p codesigning 2>/dev/null | grep -qF "\"$DEFAULT_ID\""; then
     IDENTITY="$DEFAULT_ID"
 else
@@ -55,6 +91,11 @@ fi
 # build failure.
 if [ "$IDENTITY" != "-" ] \
    && ! security find-identity -p codesigning 2>/dev/null | grep -qF "\"$IDENTITY\""; then
+    if [ "$RELEASE" -eq 1 ]; then
+        echo "Signing identity '$IDENTITY' is not in the keychain." >&2
+        echo "List what is there: security find-identity -p codesigning" >&2
+        exit 1
+    fi
     echo "    Signing identity '$IDENTITY' not found; using ad-hoc instead." >&2
     IDENTITY="-"
 fi
@@ -68,6 +109,14 @@ swift build -c release --product DiskMapFinder
 rm -rf "$APP"
 mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
 cp .build/release/DiskMapApp "$CONTENTS/MacOS/DiskMap"
+
+# Where the in-app report window sends people. Absent rather than empty when
+# no address was given, so the window can tell "none configured" apart.
+SUPPORT_KEY=""
+if [ -n "$SUPPORT_EMAIL" ]; then
+    SUPPORT_KEY="    <key>DMSupportEmail</key><string>$SUPPORT_EMAIL</string>
+"
+fi
 
 cat > "$CONTENTS/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -85,13 +134,13 @@ cat > "$CONTENTS/Info.plist" <<PLIST
     <key>CFBundleName</key><string>Disk Map</string>
     <key>CFBundleDisplayName</key><string>Disk Map</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.1.0</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>$VERSION</string>
+    <key>CFBundleVersion</key><string>$BUILD</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>NSHighResolutionCapable</key><true/>
-    <key>NSHumanReadableCopyright</key><string>Personal build</string>
-    <!-- Right-click a folder in the Finder, Services. The same two commands
+    <key>NSHumanReadableCopyright</key><string>$COPYRIGHT</string>
+$SUPPORT_KEY    <!-- Right-click a folder in the Finder, Services. The same two commands
          also sit at the top level of that menu, put there by the Finder
          extension embedded below; these entries stay because a service works
          from every app's Services menu, not only from the Finder. -->
@@ -141,10 +190,10 @@ cat > "$PLUGIN/Info.plist" <<PLIST
     <key>CFBundleName</key><string>Disk Map Finder</string>
     <key>CFBundleDisplayName</key><string>Disk Map</string>
     <key>CFBundlePackageType</key><string>XPC!</string>
-    <key>CFBundleShortVersionString</key><string>0.1.0</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>$VERSION</string>
+    <key>CFBundleVersion</key><string>$BUILD</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
-    <key>NSHumanReadableCopyright</key><string>Personal build</string>
+    <key>NSHumanReadableCopyright</key><string>$COPYRIGHT</string>
     <key>NSExtension</key>
     <dict>
         <key>NSExtensionPointIdentifier</key><string>com.apple.FinderSync</string>
@@ -171,14 +220,21 @@ cat > "$CONTENTS/PlugIns/appex.entitlements" <<ENTITLEMENTS
 </plist>
 ENTITLEMENTS
 
+# A secure timestamp proves the signature was made while the certificate was
+# valid; notarization refuses a Developer ID signature without one. Ad-hoc
+# signatures cannot carry one, and a local build should not need the network.
+SIGN_FLAGS=(--force --options runtime)
+if [ "$RELEASE" -eq 1 ] && [ "$IDENTITY" != "-" ]; then SIGN_FLAGS+=(--timestamp); fi
+
+echo "==> version $VERSION ($BUILD)"
 echo "==> signing with identity: $IDENTITY"
 # Inside out: a nested bundle has to be sealed before the bundle that contains
 # it, or the outer signature covers bytes that are about to change.
-codesign --force --options runtime --sign "$IDENTITY" \
+codesign "${SIGN_FLAGS[@]}" --sign "$IDENTITY" \
     --entitlements "$CONTENTS/PlugIns/appex.entitlements" \
     "$CONTENTS/PlugIns/DiskMapFinder.appex"
 rm -f "$CONTENTS/PlugIns/appex.entitlements"
-codesign --force --options runtime --sign "$IDENTITY" "$APP"
+codesign "${SIGN_FLAGS[@]}" --sign "$IDENTITY" "$APP"
 codesign --verify --deep --strict --verbose=1 "$APP" 2>&1 | sed 's/^/    /'
 
 echo "==> $APP"

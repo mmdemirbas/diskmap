@@ -25,6 +25,7 @@ commands:
   files  <path>...           list files as a flat table, filtered and sorted
   find   <needle> <path>...  search names across the scan
   help                       this
+  version                    the version and build number (also --version)
 
   Each command takes --help of its own. Every command scans first: there is
   no stored index, so the cost of a question is the cost of the scan plus
@@ -39,6 +40,7 @@ if arguments.isEmpty { print(usage); exit(1) }
 
 switch arguments[0] {
 case "help", "-h", "--help": print(usage); exit(0)
+case "version", "--version": print(versionLine()); exit(0)
 case "scan": runScan(Array(arguments.dropFirst()))
 case "files": runFiles(Array(arguments.dropFirst()))
 case "find": runFind(Array(arguments.dropFirst()))
@@ -48,4 +50,17 @@ default:
     // after a command is the one ambiguity: spell it `./files` and it is a
     // path again.
     runScan(arguments)
+}
+
+/// The same two numbers the app's About window shows. A bare executable has no
+/// bundle, so the build links an Info.plist into the binary itself
+/// (Scripts/version.sh --cli-plist); a plain `swift build` does not, and says so
+/// rather than inventing a number.
+func versionLine() -> String {
+    let info = Bundle.main.infoDictionary ?? [:]
+    guard let version = info["CFBundleShortVersionString"] as? String,
+          let build = info["CFBundleVersion"] as? String else {
+        return "diskmap (development build, no version embedded)"
+    }
+    return "diskmap \(version) (\(build))"
 }
