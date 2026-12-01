@@ -16,7 +16,7 @@ struct ExclusionsView: View {
     /// gets the room the window has rather than a fixed dozen rows. Measured
     /// from the main window, which the sheet itself never is.
     private static var size: CGSize {
-        let window = NSApp.mainWindow?.contentView?.bounds.size ?? CGSize(width: 1200, height: 800)
+        let window = NSApp?.mainWindow?.contentView?.bounds.size ?? CGSize(width: 1200, height: 800)
         return CGSize(width: max(620, min(900, window.width - 160)),
                       height: max(440, window.height - 80))
     }

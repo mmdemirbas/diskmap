@@ -185,7 +185,7 @@ struct ReconciliationSheet: View {
     /// figures scroll; the button stays. Measured from the main window, which
     /// the sheet itself never is.
     private static var size: CGSize {
-        let window = NSApp.mainWindow?.contentView?.bounds.size ?? CGSize(width: 1200, height: 800)
+        let window = NSApp?.mainWindow?.contentView?.bounds.size ?? CGSize(width: 1200, height: 800)
         return CGSize(width: min(680, window.width - 60), height: min(700, window.height - 50))
     }
 

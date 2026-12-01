@@ -16,7 +16,7 @@ private struct Sheets: ViewModifier {
     /// fifty decisions are read before anything goes to the Trash. Measured
     /// from the main window, which the sheet itself never is.
     private static var reviewSize: CGSize {
-        let window = NSApp.mainWindow?.contentView?.bounds.size ?? CGSize(width: 1200, height: 800)
+        let window = NSApp?.mainWindow?.contentView?.bounds.size ?? CGSize(width: 1200, height: 800)
         return CGSize(width: max(940, window.width - 60), height: max(600, window.height - 50))
     }
 
