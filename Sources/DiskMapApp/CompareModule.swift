@@ -109,6 +109,9 @@ final class CompareModule: ObservableObject {
         folderComparison = nil
         compareRefusal = nil
         compareVerification = nil
+        // The check in flight, if any, was cancelled above with the token it
+        // shared; it is about the comparison being replaced.
+        compareVerifying = false
         syncPlan = nil
         syncOutcome = nil
         comparing = true
@@ -308,6 +311,7 @@ final class CompareModule: ObservableObject {
         compareVerifying = true
         compareVerifyBytes = 0
         compareVerification = nil
+        let generation = compareGeneration
 
         Task { [weak self] in
             let result = await Task.detached(priority: .utility) {
@@ -315,7 +319,9 @@ final class CompareModule: ObservableObject {
                     Task { @MainActor [weak self] in self?.compareVerifyBytes = read }
                 }
             }.value
-            guard let self else { return }
+            // Only onto the comparison it read. A new one started meanwhile
+            // owns the token slot and the verdict, and this is not about it.
+            guard let self, self.compareGeneration == generation else { return }
             self.compareVerifying = false
             self.compareCancel = nil
             self.compareVerification = result

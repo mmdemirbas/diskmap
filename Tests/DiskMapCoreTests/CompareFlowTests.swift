@@ -295,6 +295,30 @@ final class CompareFlowTests: XCTestCase {
         XCTAssertEqual(plan.steps.map(\.relativePath), ["twin.bin"])
     }
 
+    /// A content check is about the comparison it was started on. Starting a
+    /// new comparison while one ran — swapping the sides, picking another
+    /// folder — let the old check land afterwards and stand as the new
+    /// comparison's check, which is what removing a side is gated on. It also
+    /// cleared the new walk's cancel token, so Stop no longer stopped it.
+    func testAContentCheckDoesNotOutliveItsComparison() async throws {
+        try write(left, "twin.bin", bytes: 64)
+        try write(right, "twin.bin", bytes: 64)
+
+        let m = model()
+        m.runComparison()
+        try await waitFor("the comparison") { m.folderComparison != nil }
+
+        m.verifyComparison()
+        m.swapCompareSides()
+        try await waitFor("the new comparison") { m.folderComparison != nil && !m.comparing }
+        try await waitFor("the old check to wind down") { !m.compareVerifying }
+        // One more turn of the main actor for anything still queued.
+        try await Task.sleep(nanoseconds: 200_000_000)
+
+        XCTAssertNil(m.compareVerification,
+                     "a check made on the previous comparison stands as this one's")
+    }
+
     // MARK: - The screen itself
 
     /// Every page draws at the same size — the outer frame sees to that — and
