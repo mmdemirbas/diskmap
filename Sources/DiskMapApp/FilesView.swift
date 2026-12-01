@@ -229,6 +229,16 @@ struct FilesView: View {
                         .font(.caption).foregroundStyle(.tertiary)
                         .multilineTextAlignment(.center).frame(maxWidth: 420)
                 }
+                // A third answer: the index did not say. Asking again waits
+                // for the answer still being worked out rather than starting
+                // over.
+                if model.files.indexDidNotAnswer {
+                    Text(loc[.indexDidNotAnswerHelp])
+                        .font(.caption).foregroundStyle(.tertiary)
+                        .multilineTextAlignment(.center).frame(maxWidth: 420)
+                    Button(loc[.tryAgain]) { model.askTheIndexAgain() }
+                        .controlSize(.small)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if model.renderMode {
@@ -252,6 +262,7 @@ struct FilesView: View {
     }
 
     private var emptyMessage: String {
+        if model.files.indexDidNotAnswer { return loc[.indexDidNotAnswer] }
         if model.files.askingIndex || model.files.waitingForTheIndex { return loc[.askingTheIndex] }
         if model.files.loading { return loc[.computing] }
         return model.files.isFiltered ? loc[.noMatches] : loc[.emptyFolder]

@@ -36,6 +36,8 @@ extension L10n {
         .atLeast100MB: "Ab 100 MB",
         .atLeast1GB: "Ab 1 GB",
         .anyTime: "Jedes Datum",
+        .indexDidNotAnswer: "Spotlight hat nicht rechtzeitig geantwortet",
+        .indexDidNotAnswerHelp: "Der Index ist wahrscheinlich ausgelastet. Das sagt nichts darüber, ob etwas passt – versuchen Sie es gleich noch einmal.",
         .refuseHoldsExcluded: "Dieser Ordner enthält etwas, das auf der Tabuliste steht",
         .lastWeek: "Letzte 7 Tage",
         .lastMonth: "Letzte 30 Tage",

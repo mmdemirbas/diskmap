@@ -804,6 +804,7 @@ final class L10n: ObservableObject {
         case anySize, underOneMB, atLeast1MB, atLeast10MB, atLeast100MB, atLeast1GB
         case anyTime, lastWeek, lastMonth, lastYear, olderThanAYear, olderThanTwoYears
         case refuseHoldsExcluded
+        case indexDidNotAnswer, indexDidNotAnswerHelp
         case hardlinkMark, symlinkMark, compressedMark, unreadableMark
         case closePane, addPane, dragToRearrange
         case reportProblem, suggestIdea, askQuestion, reportTitle, reportIntro, reportWhatLabel, reportWhatPlaceholder, reportContents, reportOpenIssue, reportOpenIssueTip, reportEmail, reportEmailTip, reportSave, reportCopy, reportCopied, reportOnClipboard, crashBannerTitle, crashBannerBody, crashSendReport, crashNotNow
@@ -941,6 +942,10 @@ final class L10n: ObservableObject {
         .atLeast100MB: ("100 MB and up", "100 MB ve üstü"),
         .atLeast1GB: ("1 GB and up", "1 GB ve üstü"),
         .anyTime: ("Any date", "Her tarih"),
+        .indexDidNotAnswer: ("Spotlight did not answer in time",
+                             "Spotlight zamanında yanıt vermedi"),
+        .indexDidNotAnswerHelp: ("The index is probably busy. This says nothing about whether anything matches — try again in a moment.",
+                                 "Dizin büyük olasılıkla meşgul. Bu, eşleşen bir şey olup olmadığı hakkında hiçbir şey söylemez; birazdan yeniden deneyin."),
         .refuseHoldsExcluded: ("That folder holds something on the never-touch list",
                                "Bu klasörün içinde dokunulmayacaklar listesindeki bir şey var"),
         .lastWeek: ("Last 7 days", "Son 7 gün"),

@@ -728,6 +728,9 @@ final class AppModel: ObservableObject {
         set { files.ask(newValue, roots: tree?.roots ?? [], in: tree) }
     }
 
+    /// The same question again, after the index did not answer in time.
+    func askTheIndexAgain() { files.ask(files.question, roots: tree?.roots ?? [], in: tree) }
+
     func reloadFiles() { files.reload(in: tree) }
     func resetFiles() { files.reset(in: tree) }
     func sortFiles(by key: FileSort) { files.sortBy(key, in: tree) }

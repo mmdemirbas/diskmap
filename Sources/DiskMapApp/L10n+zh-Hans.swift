@@ -36,6 +36,8 @@ extension L10n {
         .atLeast100MB: "100 MB 及以上",
         .atLeast1GB: "1 GB 及以上",
         .anyTime: "任意日期",
+        .indexDidNotAnswer: "Spotlight 未能及时响应",
+        .indexDidNotAnswerHelp: "索引可能正忙。这并不说明是否有匹配项，请稍后重试。",
         .refuseHoldsExcluded: "该文件夹中有勿动列表中的项目",
         .lastWeek: "过去 7 天",
         .lastMonth: "过去 30 天",

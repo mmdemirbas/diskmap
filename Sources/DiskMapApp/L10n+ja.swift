@@ -36,6 +36,8 @@ extension L10n {
         .atLeast100MB: "100 MB以上",
         .atLeast1GB: "1 GB以上",
         .anyTime: "すべての日付",
+        .indexDidNotAnswer: "Spotlight が時間内に応答しませんでした",
+        .indexDidNotAnswerHelp: "インデックスが処理中の可能性があります。一致するものがあるかどうかは分かりません。少し待ってからもう一度お試しください。",
         .refuseHoldsExcluded: "そのフォルダには「触れない」リストにあるものが入っています",
         .lastWeek: "過去7日間",
         .lastMonth: "過去30日間",

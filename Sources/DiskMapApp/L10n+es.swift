@@ -36,6 +36,8 @@ extension L10n {
         .atLeast100MB: "100 MB o más",
         .atLeast1GB: "1 GB o más",
         .anyTime: "Cualquier fecha",
+        .indexDidNotAnswer: "Spotlight no respondió a tiempo",
+        .indexDidNotAnswerHelp: "Probablemente el índice está ocupado. Esto no indica si algo coincide o no: vuelve a intentarlo en un momento.",
         .refuseHoldsExcluded: "Esa carpeta contiene algo de la lista de no tocar",
         .lastWeek: "Últimos 7 días",
         .lastMonth: "Últimos 30 días",

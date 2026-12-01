@@ -129,11 +129,15 @@ final class ContentCacheTests: XCTestCase {
     /// true empty answer into a false explanation.
     func testTheIndexProbeAgreesWithTheIndex() throws {
         let known = "/System/Library/CoreServices/Finder.app"
-        guard Spotlight.properties(ofFile: known).indexed else {
+        guard try answered(within: 30, { Spotlight.properties(ofFile: known) }).indexed else {
             throw XCTSkip("this volume is not indexed, so there is nothing to agree with")
         }
-        XCTAssertTrue(SpotlightQuery.isIndexed("/System/Library/CoreServices"),
-                      "the probe says an indexed folder is not indexed")
+        guard let indexed = SpotlightQuery.isIndexed("/System/Library/CoreServices",
+                                                     deadline: 30) else {
+            throw XCTSkip("Spotlight did not answer the probe within 30 s; the index is busy, "
+                          + "so there is nothing to agree with")
+        }
+        XCTAssertTrue(indexed, "the probe says an indexed folder is not indexed")
     }
 
     /// The real index, on whatever machine this runs on. Not an assertion about
@@ -142,13 +146,115 @@ final class ContentCacheTests: XCTestCase {
     /// volume is not indexed, because that is a true answer too.
     func testAskingTheRealIndexIsFastEnoughToDoWhileSomebodyWatches() throws {
         let path = "/System/Library/CoreServices/Finder.app"
-        guard Spotlight.properties(ofFile: path).indexed else {
+        guard try answered(within: 30, { Spotlight.properties(ofFile: path) }).indexed else {
             throw XCTSkip("this volume is not indexed, so there is nothing to time")
         }
         let began = DispatchTime.now()
-        for _ in 0..<20 { _ = Spotlight.properties(ofFile: path) }
+        try answered(within: 30) { for _ in 0..<20 { _ = Spotlight.properties(ofFile: path) } }
         let each = Double(DispatchTime.now().uptimeNanoseconds - began.uptimeNanoseconds)
             / 20 / 1_000_000
         XCTAssertLessThan(each, 50, "asking the index took \(each)ms per file")
     }
+
+    /// Runs a call into the real index with a deadline. The index can stop
+    /// answering for minutes while it is busy — a sample of a hung run showed
+    /// both tests above inside `MDQueryExecute` for over ten minutes — and
+    /// that is the machine's state, not a defect here, so it is a skip that
+    /// says so. Not a retry: the next attempt would wait on the same index.
+    /// The call is left running on its own thread when it overstays; there is
+    /// no way to take a question back from Spotlight.
+    @discardableResult
+    private func answered<T>(within seconds: Double, _ call: @escaping () -> T) throws -> T {
+        let box = AnswerBox<T>()
+        let done = DispatchSemaphore(value: 0)
+        Thread { box.value = call(); done.signal() }.start()
+        guard done.wait(timeout: .now() + seconds) == .success, let value = box.value else {
+            throw XCTSkip("Spotlight did not answer within \(Int(seconds)) s; the index is busy")
+        }
+        return value
+    }
+
+    // MARK: - A question the index does not answer
+
+    /// Stands in for the index: answers only when the test lets it, or after
+    /// `cap` seconds, whichever comes first, and counts how often it was asked.
+    private final class SlowIndex: @unchecked Sendable {
+        private let lock = NSLock()
+        private let release = DispatchSemaphore(value: 0)
+        private var asked = 0
+        let answer: [String]
+        let cap: Double
+        init(answer: [String] = ["/somewhere/match.jpg"], cap: Double = 5) {
+            self.answer = answer; self.cap = cap
+        }
+        var calls: Int { lock.lock(); defer { lock.unlock() }; return asked }
+        func letItAnswer() { release.signal() }
+        var runner: SpotlightQuery.Runner {
+            { [self] _, _, _ in
+                lock.lock(); asked += 1; lock.unlock()
+                _ = release.wait(timeout: .now() + cap)
+                return answer
+            }
+        }
+    }
+
+    private func seconds(since start: DispatchTime) -> Double {
+        Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e9
+    }
+
+    /// The owner's telemetry has the query at 53.9 s at the 95th percentile,
+    /// and a busy index has held one for over ten minutes. Whoever is waiting
+    /// gets an answer at the deadline: "the index did not answer".
+    func testAQuestionTheIndexDoesNotAnswerIsGivenUpOnAtTheDeadline() {
+        let index = SlowIndex()
+        defer { index.letItAnswer() }
+        let start = DispatchTime.now()
+        let answer = SpotlightQuery.ask("deadline-\(UUID())", under: [root.path],
+                                        deadline: 0.3, runner: index.runner)
+        XCTAssertEqual(answer, .noAnswer)
+        XCTAssertLessThan(seconds(since: start), 2, "the wait outlasted its deadline")
+    }
+
+    /// A question that changes stops the wait for the old one at once, rather
+    /// than leaving a thread waiting on an answer nobody will read.
+    func testACancelledQuestionStopsWaiting() {
+        let index = SlowIndex()
+        defer { index.letItAnswer() }
+        let token = CancelToken()
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) { token.cancel() }
+        let start = DispatchTime.now()
+        let answer = SpotlightQuery.ask("cancel-\(UUID())", under: [root.path],
+                                        deadline: 30, cancel: token, runner: index.runner)
+        XCTAssertEqual(answer, .cancelled)
+        XCTAssertLessThan(seconds(since: start), 2, "cancelling did not stop the wait")
+    }
+
+    /// Spotlight cannot be told to stop, so a question given up on goes on
+    /// being answered. Asking it again joins that answer rather than queueing
+    /// the same question behind it, and gets it when it comes.
+    func testAskingAgainJoinsTheQuestionStillBeingAnswered() {
+        let index = SlowIndex()
+        let predicate = "again-\(UUID())"
+        XCTAssertEqual(SpotlightQuery.ask(predicate, under: [root.path], deadline: 0.2,
+                                          runner: index.runner), .noAnswer)
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { index.letItAnswer() }
+        XCTAssertEqual(SpotlightQuery.ask(predicate, under: [root.path], deadline: 10,
+                                          runner: index.runner), .matched(index.answer))
+        XCTAssertEqual(index.calls, 1, "the same question was put to the index twice")
+    }
+
+    /// An answer is used once: the next time the question is asked, the index
+    /// is asked again, because files change.
+    func testAnAnswerIsNotReusedForTheNextQuestion() {
+        let index = SlowIndex(cap: 0)
+        let predicate = "fresh-\(UUID())"
+        XCTAssertEqual(SpotlightQuery.ask(predicate, under: [root.path], runner: index.runner),
+                       .matched(index.answer))
+        XCTAssertEqual(SpotlightQuery.ask(predicate, under: [root.path], runner: index.runner),
+                       .matched(index.answer))
+        XCTAssertEqual(index.calls, 2)
+    }
 }
+
+/// Carries a value out of the thread `answered(within:)` runs a call on.
+private final class AnswerBox<T>: @unchecked Sendable { var value: T? }

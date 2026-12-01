@@ -170,4 +170,58 @@ final class FilesTableTests: XCTestCase {
         XCTAssertEqual(m.selection, row.node)
         XCTAssertEqual(m.tree?.withStore { $0.name(m.currentDirectory) }, "inner")
     }
+
+    // MARK: - When Spotlight does not answer
+
+    /// The table waited for the index with "Asking Spotlight…" for as long as
+    /// the index took, which on a busy index was minutes, with nothing to do
+    /// but wait. Now it stops at a deadline, says the index did not answer,
+    /// shows no rows rather than every row, and can ask again — which joins
+    /// the answer still being worked out.
+    func testATableWhoseQuestionSpotlightDoesNotAnswerSaysSo() async throws {
+        try write("one.bin", 100)
+        let m = try loaded()
+        let release = DispatchSemaphore(value: 0)
+        let match = try XCTUnwrap(canonicalPath(root.appendingPathComponent("one.bin").path))
+        let calls = Counter()
+        m.files.indexDeadline = 0.3
+        m.files.indexRunner = { _, _, _ in
+            calls.add()
+            _ = release.wait(timeout: .now() + 5)
+            return [match]
+        }
+        // The probe would go to the real index; this test is about the answer
+        // that never came, not about what the machine has indexed.
+        m.files.indexProbe = { _, _ in true }
+        defer { release.signal() }
+
+        m.filesQuestion = .largePictures
+        XCTAssertTrue(m.files.askingIndex)
+        try await waitFor("the deadline") { !m.files.askingIndex }
+        XCTAssertTrue(m.files.indexDidNotAnswer, "the table went on waiting for the index")
+        XCTAssertFalse(m.files.waitingForTheIndex)
+        XCTAssertTrue(m.files.page.rows.isEmpty, "rows were shown that nothing had matched")
+
+        release.signal()
+        m.askTheIndexAgain()
+        XCTAssertFalse(m.files.indexDidNotAnswer)
+        try await waitFor("the answer") { m.files.contentAnswer != nil && !m.files.loading }
+        XCTAssertEqual(m.files.page.rows.count, 1)
+        XCTAssertEqual(calls.value, 1, "asking again put the same question to the index twice")
+    }
+
+    private final class Counter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        func add() { lock.lock(); count += 1; lock.unlock() }
+        var value: Int { lock.lock(); defer { lock.unlock() }; return count }
+    }
+
+    private func waitFor(_ what: String, _ condition: @escaping () -> Bool) async throws {
+        for _ in 0..<500 {
+            if condition() { return }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTFail("timed out waiting for \(what)")
+    }
 }

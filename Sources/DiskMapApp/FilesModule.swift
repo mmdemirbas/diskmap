@@ -87,12 +87,28 @@ final class FilesModule: ObservableObject {
     /// The index had nothing to say about these roots at all, which is a
     /// different answer from "nothing matched" and has to read differently.
     @Published private(set) var indexUnavailable = false
+    /// The index did not answer before the deadline — busy, usually. A third
+    /// answer, different from both of the above: nothing is known either way.
+    @Published private(set) var indexDidNotAnswer = false
     private var queryTask: Task<Void, Never>?
+    /// The question in flight, withdrawn when another replaces it. Cancelling
+    /// the task alone does not reach the detached wait for the index.
+    private var queryCancel: CancelToken?
+
+    /// How long the table waits for the index, and what asks it. Settable so
+    /// a test can stand in for an index that does not answer.
+    var indexDeadline = SpotlightQuery.defaultDeadline
+    var indexRunner: SpotlightQuery.Runner = { SpotlightQuery.paths(matching: $0, under: $1, limit: $2) }
+    var indexProbe: @Sendable (_ root: String, _ cancel: CancelToken) -> Bool? = {
+        SpotlightQuery.isIndexed($0, cancel: $1)
+    }
 
     /// True while the question has been asked and the answer has not arrived.
     /// The table shows nothing rather than showing everything, since everything
     /// is what an unfiltered table looks like.
-    var waitingForTheIndex: Bool { question != .any && contentAnswer == nil }
+    var waitingForTheIndex: Bool {
+        question != .any && contentAnswer == nil && !indexDidNotAnswer
+    }
 
     @Published var sizeBand: SizeBand = .any
     @Published var timeBand: TimeBand = .any
@@ -116,25 +132,51 @@ final class FilesModule: ObservableObject {
     /// The query runs once per question rather than once per keystroke: it is
     /// seconds of somebody else's work, and the answer does not change while
     /// the other filters are being adjusted.
+    ///
+    /// The wait has a deadline and ends when the question changes. A busy
+    /// index used to keep "Asking Spotlight…" on screen for minutes with no
+    /// way out but to pick another question, and the query went on holding a
+    /// thread after that.
     func ask(_ question: ContentQuestion, roots: [String], in tree: LiveTree?) {
         queryTask?.cancel()
+        queryCancel?.cancel()
+        queryCancel = nil
         self.question = question
         contentAnswer = nil
         indexUnavailable = false
+        indexDidNotAnswer = false
         guard let predicate = question.predicate() else {
             askingIndex = false
             return reset(in: tree)
         }
         askingIndex = true
+        let token = CancelToken()
+        queryCancel = token
+        let (deadline, runner, probe) = (indexDeadline, indexRunner, indexProbe)
         queryTask = Task { [weak self] in
-            let found = await Task.detached(priority: .userInitiated) {
-                SpotlightQuery.paths(matching: predicate, under: roots)
+            let answer = await Task.detached(priority: .userInitiated) {
+                SpotlightQuery.ask(predicate, under: roots, deadline: deadline, cancel: token,
+                                   runner: runner)
             }.value
             guard !Task.isCancelled, let self, self.question == question else { return }
+            let found: [String]
+            switch answer {
+            case .cancelled:
+                return
+            case .noAnswer:
+                self.askingIndex = false
+                self.indexDidNotAnswer = true
+                self.page = FileTablePage()
+                self.loading = false
+                return
+            case .matched(let paths):
+                found = paths
+            }
             // Only worth asking when nothing came back: a non-empty answer is
-            // proof enough that the index is there.
+            // proof enough that the index is there. A probe the index does not
+            // answer in time claims nothing either way.
             let unavailable = found.isEmpty
-                ? await Task.detached { !roots.allSatisfy(SpotlightQuery.isIndexed) }.value
+                ? await Task.detached { roots.contains { probe($0, token) == false } }.value
                 : false
             guard !Task.isCancelled, self.question == question else { return }
             self.contentAnswer = ContentMatches(paths: found, token: question.rawValue)
@@ -192,7 +234,9 @@ final class FilesModule: ObservableObject {
         guard let tree else { return clear() }
         // Reloading now would show the whole tree, which is what no filter at
         // all looks like. Better to show nothing and say why.
-        guard !waitingForTheIndex else { return }
+        // Nor when the index did not answer: an unfiltered table is what no
+        // question looks like, not what an unanswered one does.
+        guard !waitingForTheIndex, !indexDidNotAnswer else { return }
         loading = true
         let filter = self.filter
         let (sort, ascending, limit) = (self.sort, self.ascending, self.limit)
@@ -265,10 +309,13 @@ final class FilesModule: ObservableObject {
     func clear() {
         task?.cancel()
         queryTask?.cancel()
+        queryCancel?.cancel()
+        queryCancel = nil
         question = .any
         contentAnswer = nil
         askingIndex = false
         indexUnavailable = false
+        indexDidNotAnswer = false
         page = FileTablePage()
         loading = false
         limit = Self.pageSize
