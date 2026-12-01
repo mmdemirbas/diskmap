@@ -577,7 +577,24 @@ you check that a stage which is never slow is instrumented at all.
 
 Read it back with `dmbench metrics`, which summarises count, p50, p95 and max
 per stage, lists recent full scans with their throughput and memory, and counts
-problems. *Scan → Show diagnostics log* reveals the file in Finder.
+problems. *Help → Show diagnostics log* reveals the file in Finder.
+
+Two more small files sit beside it, so a crash can be noticed on the next
+launch:
+
+- `running` holds the time the app started while it runs, and the word `quit`
+  after a normal quit. Finding a start time there at launch means the last run
+  ended some other way.
+- `crash-watch.json` records the last crash already offered, so the same crash
+  is never offered twice.
+
+To say why a run crashed, the app also reads the crash reports macOS itself
+writes to `~/Library/Logs/DiagnosticReports` — only files named for Disk Map's
+own executable, and only ones newer than the last offered — and the crash
+diagnostics MetricKit delivers to the app. On the launch after a crash, a
+dismissible strip at the top of the window says *Disk Map quit unexpectedly
+last time*, with *Send a Report…* and *Not Now*. It appears once per crash and
+never as a dialog.
 
 ## Known limits
 
@@ -722,9 +739,41 @@ Before the first real release:
 
 ## Feedback
 
-- Something broken? [Report a problem](https://github.com/mmdemirbas/diskmap/issues/new?template=bug.yml).
-- An idea, or a step that was harder than it should be? [Suggest an idea](https://github.com/mmdemirbas/diskmap/issues/new?template=idea.yml).
-- A question, or not sure it is a bug? [Start a discussion](https://github.com/mmdemirbas/diskmap/discussions).
+- Something broken? *Help → Report a Problem…* in the app, or
+  [report a problem](https://github.com/mmdemirbas/diskmap/issues/new?template=bug.yml) here.
+- An idea, or a step that was harder than it should be? *Help → Suggest an
+  Idea…*, or [suggest an idea](https://github.com/mmdemirbas/diskmap/issues/new?template=idea.yml).
+- A question, or not sure it is a bug? *Help → Ask a Question…*, or
+  [start a discussion](https://github.com/mmdemirbas/diskmap/discussions).
+
+**The app sends nothing.** *Report a Problem…* opens a window with a box for
+what happened and, below it, the whole report exactly as it would leave, to be
+read before anything does. It leaves only through a button you press, and each
+one hands the text to something you drive: *Open as GitHub Issue* opens a
+prefilled issue in your browser, *Email…* opens a draft in your mail app (shown
+only when the build carries a support address), *Save Report…* writes a text
+file, and *Copy* puts it on the clipboard. GitHub refuses very long links, so
+when the report does not fit, the diagnostics go on the clipboard instead and
+the issue says where to paste them.
+
+What a report contains, in English so it can be read by whoever fixes it:
+
+| Section | Contents |
+|---|---|
+| What happened | What you typed |
+| App | Version and build, the app's language, whether Full Disk Access is granted |
+| Mac | macOS version and build, model identifier (`hw.model`), chip, memory |
+| Last scan in this window | Places scanned (a count), files, folders, symbolic links, size on disk and apparent size, duration, whether it was stopped, unreadable folders, folders not scanned, mount points skipped, cloned files and the bytes they share, extra hard links, iCloud placeholders, compressed files |
+| Recent scans | The last five full scans from `metrics.jsonl`: counts, duration, memory |
+| Slowest stages | Per stage from `metrics.jsonl`: runs, median and worst duration |
+| Recent problems | The last ten problems from `metrics.jsonl`; quoted text and anything shaped like a path is taken out of each reason |
+| Last crash | When it was noticed, and from the crash report or MetricKit: exception, termination, the runtime's last message, and the top frames of the crashed thread |
+
+No file or folder name from a scan goes into a report: it is built from counts,
+never from the scanned tree. Your home folder is written as `~`, any other
+user's folder as `/Users/<user>`, and your user name is left out. A crash
+report's message is quoted as macOS recorded it, so read that section before
+sending.
 
 ## License
 
