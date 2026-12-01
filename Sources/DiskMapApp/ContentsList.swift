@@ -73,7 +73,10 @@ struct ContentsList: View {
 
     @ViewBuilder private func rowView(_ row: Row) -> some View {
         if row.hiddenSiblings > 0 {
-            TruncationRow(row: row)
+            // The row's id is the parent's, folded below -1 by the map.
+            TruncationRow(row: row, page: model.map.rowsPerLevel) {
+                model.map.showMoreSiblings(of: -row.id - 2)
+            }
         } else {
             RowView(row: row,
                     selected: model.selection == row.id,
@@ -110,9 +113,15 @@ struct ContentsList: View {
 }
 
 /// Stands in for entries beyond the per-level cap, so a truncated list still
-/// says how much it is not showing.
+/// says how much it is not showing — and pages them in when asked, as the
+/// files table's "show more" does.
 private struct TruncationRow: View {
     let row: Row
+    /// How many one press adds.
+    let page: Int
+    let onShowMore: () -> Void
+    @ObservedObject private var loc = L10n.shared
+
     var body: some View {
         HStack(spacing: 8) {
             Text(shortBytes(row.physical))
@@ -122,7 +131,12 @@ private struct TruncationRow: View {
                 .font(.system(size: 10, design: .monospaced))
                 .frame(width: 50, alignment: .trailing)
             Color.clear.frame(width: 44, height: 1)
-            Text(L10n.shared.moreRows(row.hiddenSiblings)).font(.system(size: 11))
+            // Takes its width first, so it stays one line beside the button
+            // wherever the pane has room for both.
+            Text(loc.moreRows(row.hiddenSiblings)).font(.system(size: 11))
+                .layoutPriority(1)
+            Button(loc.showMoreRows(min(page, row.hiddenSiblings)), action: onShowMore)
+                .buttonStyle(.borderless).controlSize(.small).font(.system(size: 11))
             Spacer(minLength: 4)
         }
         .foregroundStyle(.tertiary)

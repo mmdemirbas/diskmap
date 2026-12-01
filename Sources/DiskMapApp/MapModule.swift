@@ -54,7 +54,11 @@ final class MapModule: ObservableObject {
     private var forwardStack: [Int32] = []
     /// Rows shown per level. Far beyond what anyone scrolls, but it stops a
     /// folder with a million entries from building a million row structs.
-    private let rowsPerLevel = 5000
+    /// Not private so a test can reach the cap without making 5,000 files.
+    var rowsPerLevel = 5000
+    /// Rows past the cap that somebody asked to see, per folder. The row
+    /// saying how many are not listed used to be the end of the road.
+    private(set) var revealedBeyondCap: [Int32: Int] = [:]
     @Published var breadcrumb: [(id: Int32, name: String)] = []
     @Published var rows: [Row] = []
     @Published var selection: Int32?
@@ -185,6 +189,7 @@ final class MapModule: ObservableObject {
     private func moveTo(_ node: Int32) {
         currentDirectory = node
         expanded.removeAll()
+        revealedBeyondCap.removeAll()
         selection = nil
         selectedInfo = nil
         rebuild()
@@ -203,6 +208,7 @@ final class MapModule: ObservableObject {
         // A filter still in force would hide the very row being focused.
         if !filterText.isEmpty { filterText = "" }
         expanded.removeAll()
+        revealedBeyondCap.removeAll()
         if parent >= 0, parent != currentDirectory {
             backStack.append(currentDirectory)
             forwardStack.removeAll()
@@ -221,6 +227,7 @@ final class MapModule: ObservableObject {
         breadcrumb = []
         currentDirectory = 0
         expanded = []
+        revealedBeyondCap = [:]
         selection = nil
         selectedInfo = nil
         scrollTo = nil
@@ -244,6 +251,14 @@ final class MapModule: ObservableObject {
         backStack.removeAll()
         forwardStack.removeAll()
         expanded.removeAll()
+        revealedBeyondCap.removeAll()
+    }
+
+    /// One more page of the entries a folder's row cap held back, the way the
+    /// files table's "show more" pages in its rows.
+    func showMoreSiblings(of parent: Int32) {
+        revealedBeyondCap[parent, default: 0] += rowsPerLevel
+        rebuild()
     }
 
     func openAtTheRoot(of live: LiveTree) {
@@ -404,7 +419,7 @@ final class MapModule: ObservableObject {
         }
         kids.sort { sizes[Int($0)] > sizes[Int($1)] }
 
-        let shown = kids.prefix(rowsPerLevel)
+        let shown = kids.prefix(rowsPerLevel + (revealedBeyondCap[parent] ?? 0))
         for c in shown {
             let name = displayName(store.name(c))
             let isDir = store.isDirectory(c)

@@ -76,6 +76,13 @@ enum OffscreenRenderer {
             model.openMatches.insert(first.id)
         }
 
+        // A lower row cap, so the tree table's "N more" row comes into the
+        // frame instead of five thousand rows below it.
+        if let cap = env["DISKMAP_ROWS_PER_LEVEL"].flatMap(Int.init), cap > 0 {
+            model.map.rowsPerLevel = cap
+            model.rebuild()
+        }
+
         // Open the two largest folders so the render shows the tree nesting.
         for _ in 0..<2 {
             if let folder = model.rows.first(where: { $0.hasChildren && !$0.isExpanded }) {
