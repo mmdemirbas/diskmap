@@ -425,6 +425,27 @@ extension TrashPlanTests {
         XCTAssertEqual(plan.excluded, 1)
     }
 
+    /// Trashing a folder takes everything in it. A folder holding something on
+    /// the never-touch list was planned like any other, so the item the user
+    /// said never to touch went to the Trash inside its parent. The sync
+    /// planner already refuses a target in either direction of containment.
+    func testAFolderHoldingAnExcludedPathIsDroppedFromThePlan() throws {
+        try write("projects/keep-out/notes.txt", 40_000)
+        try write("projects/old/big.bin", 40_000)
+        try write("other/big.bin", 40_000)
+        scan()
+        let plan = try success(TrashPlanner.plan(
+            store: store, selected: [try node("projects"), try node("other/big.bin")],
+            excluded: [real("projects/keep-out")]))
+        XCTAssertEqual(plan.items.map(\.path), [real("other/big.bin")],
+                       "the folder holding a never-touch path was planned for the Trash")
+        XCTAssertEqual(plan.excluded, 1)
+
+        let review = TrashPlanner.review(store: store, selected: [try node("projects")],
+                                         excluded: [real("projects/keep-out")])
+        XCTAssertTrue(review.isEmpty, "the review offered what the plan will not do")
+    }
+
     func testAnExcludedItemIsNotEvenShownAsADecision() throws {
         try write("keep-out/big.bin", 40_000)
         scan()

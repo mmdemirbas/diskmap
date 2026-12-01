@@ -150,7 +150,7 @@ public enum TrashPlanner {
             if macOSDependsOn(path) { return .failure(.macOSDependsOnIt(path)) }
             // A path on the never-touch list is dropped rather than refused:
             // the rest of a selection is still perfectly actionable.
-            if excluded.contains(where: { RootSet.isInside(path, $0) }) { plan.excluded += 1; continue }
+            if touchesNeverTouch(path, excluded) { plan.excluded += 1; continue }
             guard path.hasPrefix("/"), !path.contains("/../"),
                   rootForms.contains(where: { RootSet.isInside(path, $0) }) else {
                 return .failure(.outsideTheScannedTree(path))
@@ -246,7 +246,7 @@ public enum TrashPlanner {
 
         for node in selected.sorted() where !accounted.contains(node) {
             guard let only = member(store, node, syncRoots),
-                  !excluded.contains(where: { RootSet.isInside(only.path, $0) }) else { continue }
+                  !touchesNeverTouch(only.path, excluded) else { continue }
             out.append(ReviewGroup(id: key([node]), name: only.name,
                                    members: [only], isCopyGroup: false))
         }
@@ -254,6 +254,12 @@ public enum TrashPlanner {
         // Biggest decision first, measured by what removing the extras frees.
         out.sort { weight($0, selected) > weight($1, selected) }
         return out
+    }
+
+    /// On the never-touch list, or a folder holding something that is:
+    /// trashing a folder takes everything in it.
+    static func touchesNeverTouch(_ path: String, _ excluded: [String]) -> Bool {
+        excluded.contains { RootSet.isInside(path, $0) || RootSet.isInside($0, path) }
     }
 
     private static func weight(_ group: ReviewGroup, _ selected: Set<Int32>) -> Int64 {
