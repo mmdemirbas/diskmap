@@ -656,6 +656,7 @@ extension L10n {
             "{0} fichiers sont des fichiers iCloud non téléchargés : {1} de taille apparente, 0 octet sur ce disque. Les supprimer ne libère rien.",
         .hardlinkNote:
             "{0} liens physiques pointent vers des fichiers déjà comptés : {1} qui n’occupent la place qu’une fois.",
+        .cloneNote: "{0} fichier partage des blocs avec un autre (clone APFS) : {1} qui n’existent qu’une fois ne sont pas recomptés. | {0} fichiers partagent des blocs avec d’autres (clones APFS) : {1} qui n’existent qu’une fois ne sont pas recomptés.",
         .systemVolume: "{0} (Système)",
         .impossibleSum: "{0} disponibles + {1} utilisés = {2}, sur un disque de {3}.",
         .differencesFound: "{0} différence | {0} différences",

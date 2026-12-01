@@ -655,6 +655,7 @@ extension L10n {
             "{0} Dateien sind iCloud-Platzhalter: {1} logische Größe, 0 Byte auf diesem Volume. Löschen gibt nichts frei.",
         .hardlinkNote:
             "{0} harte Links verweisen auf bereits gezählte Dateien: {1}, die nur einmal vorhanden sind.",
+        .cloneNote: "{0} Datei teilt Blöcke mit einer anderen (APFS-Klon): {1}, die nur einmal vorhanden sind, werden nicht erneut gezählt. | {0} Dateien teilen Blöcke mit anderen (APFS-Klone): {1}, die nur einmal vorhanden sind, werden nicht erneut gezählt.",
         .systemVolume: "{0} (System)",
         .impossibleSum: "{0} frei + {1} belegt = {2}, auf einem Volume mit {3}.",
         .differencesFound: "{0} Unterschied | {0} Unterschiede",

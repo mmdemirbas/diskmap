@@ -518,6 +518,18 @@ final class L10n: ObservableObject {
             ? "\(fmt(count)) sabit bağlantı zaten sayılmış dosyaları gösteriyor: \(size) yalnızca bir kez var."
             : "\(fmt(count)) hard links point at files already counted: \(size) that exists only once."
     }
+    /// APFS clones: files sharing blocks, and the bytes the scan left out
+    /// because another sharer's count already holds them.
+    func cloneNote(_ count: Int, _ size: String) -> String {
+        if let s = phrase(.cloneNote, count: count, fmt(count), size) { return s }
+        if active == .tr {
+            return "\(fmt(count)) dosya bloklarını başkalarıyla paylaşıyor (APFS klonu): "
+                + "yalnızca bir kez var olan \(size) yeniden sayılmadı."
+        }
+        return count == 1
+            ? "\(fmt(count)) file shares blocks with another (APFS clone): \(size) that only exists once is not counted again."
+            : "\(fmt(count)) files share blocks with others (APFS clones): \(size) that only exists once is not counted again."
+    }
     /// The read-only half of the startup disk, which holds macOS itself and
     /// almost nothing a person put there.
     func systemVolume(_ name: String) -> String {

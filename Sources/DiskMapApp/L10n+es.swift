@@ -647,6 +647,7 @@ extension L10n {
             "{0} archivos son marcadores de posición de iCloud: {1} de tamaño aparente, 0 bytes en este disco. Eliminarlos no libera nada.",
         .hardlinkNote:
             "{0} enlaces físicos apuntan a archivos ya contados: {1} que solo existen una vez.",
+        .cloneNote: "{0} archivo comparte bloques con otro (clon APFS): {1} que solo existen una vez no se vuelven a contar. | {0} archivos comparten bloques con otros (clones APFS): {1} que solo existen una vez no se vuelven a contar.",
         .systemVolume: "{0} (Sistema)",
         .impossibleSum: "{0} libres + {1} usados = {2}, en un disco de {3}.",
         .differencesFound: "{0} diferencia | {0} diferencias",

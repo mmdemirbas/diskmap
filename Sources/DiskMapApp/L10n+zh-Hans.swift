@@ -570,6 +570,7 @@ extension L10n {
         .confirmTrashFileBody: "大小为 {0}。你可以从废纸篓或通过“撤销”将其放回。",
         .datalessNote: "{0} 个文件是 iCloud 占位文件：表观大小为 {1}，在此磁盘上占用 0 字节。删除它们不会释放任何空间。",
         .hardlinkNote: "{0} 个硬链接指向已计入的文件：这 {1} 实际只存在一份。",
+        .cloneNote: "{0} 个文件与其他文件共享数据块（APFS 克隆）：这 {1} 实际只存在一份，不重复计入。",
         .systemVolume: "{0}（系统）",
         .impossibleSum: "可用 {0} + 已用 {1} = {2}，而磁盘容量为 {3}。",
         .differencesFound: "{0} 处差异",

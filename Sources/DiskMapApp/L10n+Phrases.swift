@@ -41,7 +41,7 @@ extension L10n {
         case rescanAddingFolder, rescanStartsOver, rescanLastTook
         case minutesSeconds, seconds
         case freedBytes, restored, couldNotRestore, confirmTrashTitle, confirmTrashBody
-        case madeOn, confirmTrashFileBody, datalessNote, hardlinkNote
+        case madeOn, confirmTrashFileBody, datalessNote, hardlinkNote, cloneNote
         case systemVolume, impossibleSum
         case differencesFound, stepCount, syncFinished, syncWillWrite, syncWrote, syncFailedSteps
         case compareVerifyRead, compareContentDiffers, compareUnresolvedCount
@@ -136,6 +136,7 @@ extension L10n {
         .confirmTrashFileBody: "{0}. You can put it back from the Trash or with Undo.",
         .datalessNote: "{0} files are iCloud placeholders: {1} of apparent size, 0 bytes on this disk. Deleting them frees nothing.",
         .hardlinkNote: "{0} hard links point at files already counted: {1} that exists only once.",
+        .cloneNote: "{0} file shares blocks with another (APFS clone): {1} that only exists once is not counted again. | {0} files share blocks with others (APFS clones): {1} that only exists once is not counted again.",
         // {0} is a disk's name.
         .systemVolume: "{0} (System)",
         // Sizes: Finder's free space, used space, their sum, the disk's size.

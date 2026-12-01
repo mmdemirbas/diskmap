@@ -1038,7 +1038,7 @@ final class AppModel: ObservableObject {
                 return running + Aggregate.totals(store: store, root: node)
             }
         }
-        return Reconciliation(
+        var out = Reconciliation(
             volumeUsed: volume.used,
             scannedPhysical: totals.physical,
             datalessLogical: totals.datalessLogical,
@@ -1049,6 +1049,14 @@ final class AppModel: ObservableObject {
             scanRootIsWholeVolume: RootSet.coversWholeVolume(mine),
             datalessCount: totals.datalessCount,
             hardlinkDuplicateCount: totals.hardlinkDuplicateCount)
+        // The clone figures are the scan's, and the tree cannot split them by
+        // volume. They belong to this one only when every root is on it.
+        if mine.count == tree.roots.count {
+            let stats = tree.stats
+            out.clonedFiles = stats.clonedFiles
+            out.cloneSharedBytes = stats.cloneSharedBytes
+        }
+        return out
     }
 
     var targetedVolumes: [VolumeInfo] {

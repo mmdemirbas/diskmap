@@ -100,6 +100,12 @@ public struct Reconciliation: Sendable {
     public var unreadableDirectories: Int
     public var snapshotCount: Int
     public var scanRootIsWholeVolume: Bool
+    /// Files that share blocks with others (APFS clones), and the bytes left
+    /// out because another sharer already counts them. From the scan: what a
+    /// file's share was is not kept in the tree. Zero when the scan's figures
+    /// cannot be said to belong to this volume alone.
+    public var clonedFiles = 0
+    public var cloneSharedBytes: Int64 = 0
 
     public init(volumeUsed: Int64, scannedPhysical: Int64, datalessLogical: Int64,
                 hardlinkDuplicateLogical: Int64, unreadableDirectories: Int,

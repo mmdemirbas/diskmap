@@ -248,6 +248,7 @@ final class LocalizationTests: XCTestCase {
         check(.confirmTrashFileBody) { n in (loc.confirmTrashFileBody("\(n) GB"), self.en(.confirmTrashFileBody, "\(n) GB")) }
         check(.datalessNote) { n in (loc.datalessNote(n, "2 GB"), self.en(.datalessNote, "\(n)", "2 GB")) }
         check(.hardlinkNote) { n in (loc.hardlinkNote(n, "2 GB"), self.en(.hardlinkNote, "\(n)", "2 GB")) }
+        check(.cloneNote) { n in (loc.cloneNote(n, "2 GB"), self.en(.cloneNote, count: n, "\(n)", "2 GB")) }
         check(.systemVolume) { n in (loc.systemVolume("Disk\(n)"), self.en(.systemVolume, "Disk\(n)")) }
         check(.impossibleSum) { n in
             (loc.impossibleSum("\(n) GB", "2 GB", "3 GB", "4 GB"), self.en(.impossibleSum, "\(n) GB", "2 GB", "3 GB", "4 GB"))

@@ -396,7 +396,8 @@ struct ReconciliationSheet: View {
     @ViewBuilder private var footnotes: some View {
         // The volume's own counts, not the scan's. With two disks measured
         // together the scan's totals belong to neither of them.
-        if let s = reconciliation, s.datalessCount > 0 || s.hardlinkDuplicateCount > 0 {
+        if let s = reconciliation,
+           s.datalessCount > 0 || s.hardlinkDuplicateCount > 0 || s.clonedFiles > 0 {
             VStack(alignment: .leading, spacing: 6) {
                 if s.datalessCount > 0 {
                     Label(loc.datalessNote(s.datalessCount, shortBytes(s.datalessLogical)),
@@ -408,6 +409,12 @@ struct ReconciliationSheet: View {
                     Label(loc.hardlinkNote(s.hardlinkDuplicateCount,
                                            shortBytes(s.hardlinkDuplicateLogical)),
                           systemImage: "link")
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if s.clonedFiles > 0 {
+                    Label(loc.cloneNote(s.clonedFiles, shortBytes(s.cloneSharedBytes)),
+                          systemImage: "square.on.square")
                         .font(.system(size: 11)).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
