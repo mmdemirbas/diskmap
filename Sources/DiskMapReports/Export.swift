@@ -118,6 +118,33 @@ public enum Export {
 
     // MARK: - Building it
 
+    /// What `totals` counts, gathered on the same walk that lists the folders,
+    /// and sorted into the same buckets the scanner uses.
+    private struct Counts {
+        var files = 0, directories = 0, symlinks = 0
+        var dataless = 0, datalessLogical: Int64 = 0
+        var hardlinkDuplicates = 0, hardlinkDuplicateLogical: Int64 = 0
+        var cloned = 0
+        var unreadableDirectories = 0
+
+        mutating func add(_ store: NodeStore, _ node: Int32, _ flags: NodeFlags) {
+            if flags.contains(.directory) {
+                directories += 1
+                if flags.contains(.unreadable) { unreadableDirectories += 1 }
+                return
+            }
+            if flags.contains(.symlink) { symlinks += 1; return }
+            files += 1
+            let logical = store.totalLogical[Int(node)]
+            if flags.contains(.dataless) { dataless += 1; datalessLogical += logical }
+            if flags.contains(.hardlinkDuplicate) {
+                hardlinkDuplicates += 1
+                hardlinkDuplicateLogical += logical
+            }
+            if flags.contains(.cloned) { cloned += 1 }
+        }
+    }
+
     public static func document(store: NodeStore, stats: ScanStats,
                                 volumes: [VolumeInfo] = [],
                                 options: Options = Options(),
@@ -125,12 +152,20 @@ public enum Export {
         var folders: [Entry] = []
         var omitted = 0
         var files: [(node: Int32, bytes: Int64)] = []
+        // Counted from the tree as it is now, like the byte totals, rather
+        // than taken from the walk's statistics: after anything went to the
+        // Trash those still counted what had gone, and the document described
+        // two different trees in one block.
+        var counts = Counts()
 
         var stack: [Int32] = [0]
         while let node = stack.popLast() {
             for child in store.children(node) {
                 let flags = store.flagSet(child)
                 guard !flags.contains(.removed) else { continue }
+                // Several roots hang off a node of their own. A root is not
+                // one of the folders the walk counted, with one root or many.
+                if !(node == 0 && store.isMultiRoot) { counts.add(store, child, flags) }
                 if store.isDirectory(child) {
                     stack.append(child)
                     let bytes = store.totalPhysical[Int(child)]
@@ -155,12 +190,14 @@ public enum Export {
             roots: store.roots,
             totals: Totals(
                 physical: store.totalPhysical[0], logical: store.totalLogical[0],
-                files: stats.files, directories: stats.directories, symlinks: stats.symlinks,
-                datalessFiles: stats.datalessCount, datalessLogical: stats.datalessLogical,
-                hardlinkDuplicates: stats.hardlinkDuplicates,
-                hardlinkDuplicateLogical: stats.hardlinkDuplicateLogical,
-                clonedFiles: stats.clonedFiles, cloneSharedBytes: stats.cloneSharedBytes,
-                unreadableDirectories: stats.unreadableDirectories,
+                files: counts.files, directories: counts.directories, symlinks: counts.symlinks,
+                datalessFiles: counts.dataless, datalessLogical: counts.datalessLogical,
+                hardlinkDuplicates: counts.hardlinkDuplicates,
+                hardlinkDuplicateLogical: counts.hardlinkDuplicateLogical,
+                // The tree keeps which files share blocks but not how many
+                // bytes each shares, so this one figure is the walk's.
+                clonedFiles: counts.cloned, cloneSharedBytes: stats.cloneSharedBytes,
+                unreadableDirectories: counts.unreadableDirectories,
                 elapsedSeconds: stats.elapsed, cancelled: stats.cancelled),
             volumes: volumes.map {
                 Volume(path: $0.path, name: $0.name, capacity: $0.total, used: $0.used,

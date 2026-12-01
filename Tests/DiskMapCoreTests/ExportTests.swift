@@ -121,6 +121,50 @@ final class ExportTests: XCTestCase {
         XCTAssertEqual(doc.roots, r.store.roots)
     }
 
+    /// The counts and the byte totals describe the same tree. The bytes follow
+    /// the live tree; the counts came from the walk's statistics, so after
+    /// anything went to the Trash the document said "3 files, 500 bytes" about
+    /// a tree that held one file of 500 bytes.
+    func testTheCountsFollowTheTreeAfterSomethingIsTrashed() throws {
+        try fm.createSymbolicLink(atPath: root.appendingPathComponent("big/link").path,
+                                  withDestinationPath: "one.bin")
+        try fm.linkItem(at: root.appendingPathComponent("tiny/three.bin"),
+                        to: root.appendingPathComponent("tiny/again.bin"))
+        let r = scan()
+        let tree = LiveTree(result: r)
+
+        let before = tree.withStore { Export.document(store: $0, stats: r.stats).totals }
+        XCTAssertEqual(before.files, r.stats.files, "counted from the tree, a fresh scan agrees")
+        XCTAssertEqual(before.directories, r.stats.directories)
+        XCTAssertEqual(before.symlinks, r.stats.symlinks)
+        XCTAssertEqual(before.hardlinkDuplicates, r.stats.hardlinkDuplicates)
+        XCTAssertEqual(before.datalessFiles, r.stats.datalessCount)
+        XCTAssertEqual(before.unreadableDirectories, r.stats.unreadableDirectories)
+        XCTAssertEqual(before.files, 4)
+        XCTAssertEqual(before.directories, 3)
+        XCTAssertEqual(before.symlinks, 1)
+        XCTAssertEqual(before.hardlinkDuplicates, 1)
+
+        let big = try XCTUnwrap(tree.withStore { $0.find(path: root.appendingPathComponent("big").path) })
+        tree.markRemoved(big)
+        let after = tree.withStore { Export.document(store: $0, stats: r.stats).totals }
+        XCTAssertEqual(after.files, 2, "the two files inside the trashed folder are still counted")
+        XCTAssertEqual(after.directories, 1)
+        XCTAssertEqual(after.symlinks, 0)
+        XCTAssertEqual(after.logical, 1000)
+    }
+
+    /// Several roots hang off a node of their own; a root is not one of the
+    /// directories the walk counted, whether there is one root or two.
+    func testTheCountsAgreeWithTheScanAcrossSeveralRoots() throws {
+        let r = DiskScanner().scan(ScanOptions(roots: [root.appendingPathComponent("big").path,
+                                                       root.appendingPathComponent("tiny").path]))
+        XCTAssertTrue(r.store.isMultiRoot)
+        let totals = Export.document(store: r.store, stats: r.stats).totals
+        XCTAssertEqual(totals.files, r.stats.files)
+        XCTAssertEqual(totals.directories, r.stats.directories)
+    }
+
     /// The point of the limits block: a folder missing from the list must be
     /// distinguishable from a folder that does not exist.
     func testWhatWasLeftOutIsCounted() throws {

@@ -76,16 +76,27 @@ changes meaning or disappears; new optional fields do not change it.
 
 The scan as a whole.
 
-| Field | Meaning |
-|---|---|
-| `physical` | Bytes actually occupied on disk |
-| `logical` | Apparent size, which can far exceed `physical` |
-| `files`, `directories`, `symlinks` | Counts |
-| `datalessFiles`, `datalessLogical` | iCloud placeholders. Their apparent size is **not** on this disk, and deleting them frees nothing |
-| `hardlinkDuplicates`, `hardlinkDuplicateLogical` | Files reached by a second name and counted once |
-| `unreadableDirectories` | Could not be opened, usually for want of Full Disk Access. **Non-zero means every total here is an understatement** |
-| `elapsedSeconds` | How long the walk took |
-| `cancelled` | True if the walk was stopped early, in which case the totals are partial |
+The tree in the app stays live after the scan: items sent to the Trash leave
+it, and changes on disk reach it. Every field marked *tree* describes the tree
+at the moment of export, so the counts and the byte totals always describe the
+same set of items. The fields marked *walk* describe the scan itself and do not
+change after it.
+
+| Field | From | Meaning |
+|---|---|---|
+| `physical` | tree | Bytes actually occupied on disk |
+| `logical` | tree | Apparent size, which can far exceed `physical` |
+| `files`, `directories`, `symlinks` | tree | Counts. A scan root is not counted in `directories` |
+| `datalessFiles`, `datalessLogical` | tree | iCloud placeholders. Their apparent size is **not** on this disk, and deleting them frees nothing |
+| `hardlinkDuplicates`, `hardlinkDuplicateLogical` | tree | Files reached by a second name and counted once |
+| `clonedFiles` | tree | Files that share blocks with another file (APFS clones) |
+| `cloneSharedBytes` | walk | The bytes `physical` leaves out because a clone counts them under another name. Not reduced when a clone goes to the Trash |
+| `unreadableDirectories` | tree | Could not be opened, usually for want of Full Disk Access. **Non-zero means every total here is an understatement** |
+| `elapsedSeconds` | walk | How long the walk took |
+| `cancelled` | walk | True if the walk was stopped early, in which case the totals are partial |
+
+From the command line there is no live tree, so *tree* and *walk* give the same
+numbers.
 
 Prefer `physical` for "how much space is this using". `logical` is what the
 files claim, and on a disk leaning on iCloud or sparse files the two differ by
