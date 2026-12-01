@@ -77,7 +77,10 @@ struct CleanupView: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             Divider()
-            if model.suggestionsLoading {
+            // The passes in full only when there is nothing to show meanwhile.
+            // Suggestions for the folder just left stay up, dimmed and out of
+            // reach, until this folder's arrive.
+            if model.suggestionsLoading && model.suggestions.isEmpty {
                 MatchProgressView(progress: model.suggestionsProgress,
                                   phases: [.signing, .folders, .files])
             } else if model.suggestions.isEmpty {
@@ -91,6 +94,8 @@ struct CleanupView: View {
                         ForEach(model.suggestions) { row($0) }
                     }
                 }
+                .staleRows(model.suggestionsStale,
+                           working: model.suggestionsLoading || model.suggestionsStale)
             }
             Divider()
             footer
@@ -104,8 +109,8 @@ struct CleanupView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(loc[.freeUpSpace]).font(.system(size: 15, weight: .semibold))
-            Text(model.suggestions.isEmpty ? loc[.lookingForSpace]
-                                           : loc.couldFreeAbout(shortBytes(total)))
+            Text(model.suggestions.isEmpty || model.suggestionsStale
+                 ? loc[.lookingForSpace] : loc.couldFreeAbout(shortBytes(total)))
                 .font(.system(size: 11)).foregroundStyle(.secondary)
         }
         .padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 12)
@@ -129,11 +134,20 @@ struct CleanupView: View {
                     .font(.system(size: 11)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if suggestion.omitted > 0 {
-                    // Never let the screen imply it covered everything.
-                    Text(loc.largestOfTotal(suggestion.itemCount,
-                                            suggestion.itemCount + suggestion.omitted,
-                                            shortBytes(suggestion.omittedBytes)))
-                        .font(.system(size: 10)).foregroundStyle(.tertiary)
+                    // Never let the screen imply it covered everything, and
+                    // never leave what it did not cover out of reach.
+                    HStack(spacing: 8) {
+                        Text(loc.largestOfTotal(suggestion.itemCount,
+                                                suggestion.itemCount + suggestion.omitted,
+                                                shortBytes(suggestion.omittedBytes)))
+                            .font(.system(size: 10)).foregroundStyle(.tertiary)
+                        Button(loc.showMoreRows(min(suggestion.omitted,
+                                                    model.cleanupThresholds.maxItems))) {
+                            model.showMoreSuggested(suggestion.kind)
+                        }
+                        .buttonStyle(.borderless).controlSize(.small).font(.system(size: 10))
+                        .tip(loc[.tipShowMoreSuggested])
+                    }
                 }
             }
             Spacer(minLength: 8)
@@ -149,6 +163,8 @@ struct CleanupView: View {
         .padding(.horizontal, 18).padding(.vertical, 11)
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.5))
         .overlay(alignment: .bottom) { Divider() }
+        // Per row, not on the list, so a stale list still scrolls.
+        .allowsHitTesting(!model.suggestionsStale)
     }
 
     @ViewBuilder private func action(_ suggestion: CleanupSuggestion) -> some View {

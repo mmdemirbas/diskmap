@@ -200,7 +200,12 @@ struct MapTool: View {
                 Text(loc[.apparent]).tag(false)
             }
             .pickerStyle(.segmented).frame(width: 148).labelsHidden()
-            .onChange(of: model.usePhysicalSize) { _, _ in model.rebuild() }
+            .onChange(of: model.usePhysicalSize) { _, _ in
+                // The report panels count in the same basis as the map, so
+                // they are a different answer now too.
+                model.rebuild()
+                model.refreshSummary()
+            }
             // The pair nobody can guess. Each term gets its own line and the
             // line says when it is the one to read.
             .tip(loc[.tipSizeMetric], "",

@@ -23,6 +23,20 @@ final class ReportsModule: ObservableObject {
     @Published var folderMatches: [FolderEntry] = []
     @Published var summarizing = false
 
+    /// The rows on screen answer the previous question — another folder, or
+    /// the other size — while the new answer is worked out.
+    ///
+    /// They stay up, dimmed, rather than the list going blank for a spinner:
+    /// the old rows are still the best picture of the disk there is, and a
+    /// blank list says nothing at all. What they must not be is acted on. A
+    /// row of the folder just left is not a row of this one, so a screen
+    /// showing stale rows takes no ticks, no Trash and no selection from them.
+    ///
+    /// Only a different question makes them stale. Copies asked for the first
+    /// time in the same folder is a longer walk, not another answer for the
+    /// largest files, and those rows stay as live as they were.
+    @Published private(set) var stale = false
+
     /// What the walk is doing right now, or nil when nothing is walking.
     ///
     /// Copies take minutes on a large disk and the screen used to say "Working…"
@@ -88,6 +102,9 @@ final class ReportsModule: ObservableObject {
         if !quiet {
             summarizing = true
             progress = MatchProgress(phase: .measuring, done: 0, total: 0)
+            stale = summary != nil && shown.map {
+                $0.tree != asking.tree || $0.root != root || $0.physical != physical
+            } ?? true
         }
         let started = Date()
         // The tree's own counter, not the view's: retyping a filter must not
@@ -142,6 +159,7 @@ final class ReportsModule: ObservableObject {
         matchGroups = computed.folders.map { $0.copies.map(\.id) }
             + computed.duplicates.map { $0.copies.map(\.id) }
         summarizing = false
+        stale = false
         progress = nil
         onLoaded?(before)
     }
@@ -211,6 +229,7 @@ final class ReportsModule: ObservableObject {
         matchGroups = []
         openMatches = []
         summarizing = false
+        stale = false
         progress = nil
     }
 

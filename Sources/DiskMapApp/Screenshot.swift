@@ -151,6 +151,19 @@ enum OffscreenRenderer {
                 model.search.runSynchronously(in: tree)
             }
         }
+        // The moment between two answers: the rows on screen are for the
+        // folder being shown, and a new question — this other folder — has
+        // just been asked. The new answer is asynchronous and nothing here
+        // waits for it, so the render catches the rows dimmed. `DISKMAP_STALE`
+        // names the other folder, relative to the first root.
+        if let other = env["DISKMAP_STALE"], let tree = model.tree,
+           let node = tree.withStore({ $0.find(path: (parts[0] == "/" ? "" : parts[0]) + "/" + other) }) {
+            model.reports.load(tree: tree, root: node, physical: model.usePhysicalSize,
+                               includeDuplicates: false, cache: SignatureCache())
+            if !model.suggestions.isEmpty {
+                model.space.load(tree: tree, root: node, cache: SignatureCache(), excluding: [])
+            }
+        }
         if env["DISKMAP_SHEET"] == "tips" {
             // A tip lives in a floating panel that only a pointer can summon,
             // so the cards are laid out here to be looked at: one of each

@@ -21,6 +21,15 @@ final class SpaceModule: ObservableObject {
     @Published private(set) var suggestions: [CleanupSuggestion] = []
     @Published private(set) var loading = false
 
+    /// The suggestions on screen were worked out for another folder, and the
+    /// ones for this folder are on their way. They stay up, dimmed, instead of
+    /// the list going blank — but every one of them is a proposal to remove
+    /// something, so a stale one cannot be opened for review.
+    @Published private(set) var stale = false
+
+    /// What the suggestions on screen answer: which tree, which folder.
+    private var shown: (tree: ObjectIdentifier, root: Int32)?
+
     /// Which of the three passes is running. Same reason as on the copies
     /// screen: this is the slowest thing in the app and a spinner alone does
     /// not distinguish work from a hang.
@@ -43,9 +52,18 @@ final class SpaceModule: ObservableObject {
     func load(tree: LiveTree, root: Int32, cache: SignatureCache, excluding: [String],
               quiet: Bool = false, withCopies: Bool = true) {
         let silent = quiet && !suggestions.isEmpty
+        let asking = (tree: ObjectIdentifier(tree), root: root)
         if !silent {
             loading = true
             progress = MatchProgress(phase: .signing, done: 0, total: 0)
+        }
+        // Judged on every load, quiet or not: a quiet reload for a folder the
+        // rows were not made for is still a different question.
+        stale = !suggestions.isEmpty
+            && shown.map { $0.tree != asking.tree || $0.root != root } ?? true
+        // Pages asked for belong to the list they were asked of.
+        if shown.map({ $0.tree != asking.tree || $0.root != root }) ?? true {
+            thresholds.extraItems = [:]
         }
         let revision = tree.changeCount
         let thresholds = self.thresholds
@@ -64,7 +82,9 @@ final class SpaceModule: ObservableObject {
             }.value
             guard !Task.isCancelled, let self else { return }
             self.suggestions = found
+            self.shown = asking
             self.loading = false
+            self.stale = false
             self.progress = nil
         }
     }
@@ -74,10 +94,26 @@ final class SpaceModule: ObservableObject {
     /// reason `refreshSummarySync` exists.
     func loadSynchronously(tree: LiveTree, root: Int32,
                            cache: SignatureCache, excluding: [String] = []) {
+        task?.cancel()
         suggestions = Self.compute(tree: tree, root: root, cache: cache,
                                    revision: tree.changeCount, thresholds: thresholds,
                                    excluding: excluding)
+        shown = (ObjectIdentifier(tree), root)
         loading = false
+        stale = false
+    }
+
+    /// One more page of what a suggestion's cap left out.
+    ///
+    /// Remembered in the thresholds, so the refresh that follows the next
+    /// change on the disk keeps the longer list rather than folding it back.
+    func showMore(of kind: CleanupSuggestion.Kind, tree: LiveTree) {
+        guard !stale, let index = suggestions.firstIndex(where: { $0.kind == kind }),
+              suggestions[index].omitted > 0 else { return }
+        let page = thresholds.maxItems
+        thresholds.extraItems[kind, default: 0] += page
+        let current = suggestions[index]
+        suggestions[index] = tree.withStore { Cleanup.extend(current, by: page, store: $0) }
     }
 
     /// Dropped when the tree underneath them is replaced: a suggestion names
@@ -85,7 +121,9 @@ final class SpaceModule: ObservableObject {
     func clear() {
         task?.cancel()
         suggestions = []
+        shown = nil
         loading = false
+        stale = false
         progress = nil
     }
 

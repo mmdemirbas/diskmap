@@ -13,7 +13,10 @@ struct LargestFilesView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if model.summarizing {
+            // A spinner only when there is nothing to show while waiting. Rows
+            // for the previous folder or size stay up, dimmed and out of reach,
+            // until this folder's arrive.
+            if model.summarizing && model.largeFiles.isEmpty {
                 ProgressView().controlSize(.small).padding(.vertical, 14)
                 Text(loc[.computing]).font(.caption).foregroundStyle(.secondary)
                 Spacer()
@@ -21,7 +24,7 @@ struct LargestFilesView: View {
                 Text(loc[.emptyFolder]).font(.callout).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                rows
+                rows.staleRows(model.reportStale, working: model.summarizing)
             }
         }
     }
@@ -73,6 +76,8 @@ struct LargestFilesView: View {
             Divider()
             Button(loc[.moveToTrash]) { model.requestTrash(file.id) }
         }
+        // Per row, not on the list, so a stale list still scrolls.
+        .allowsHitTesting(!model.reportStale)
     }
 }
 
@@ -83,13 +88,20 @@ struct TypeBreakdownView: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        if model.summarizing {
+        if let summary = model.summary {
+            breakdown(summary).staleRows(model.reportStale, working: model.summarizing)
+        } else if model.summarizing {
             VStack {
                 ProgressView().controlSize(.small)
                 Text(loc[.computing]).font(.caption).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if let summary = model.summary {
+        } else {
+            Color.clear
+        }
+    }
+
+    private func breakdown(_ summary: SubtreeSummary) -> some View {
             viewportScroller(renderMode: model.renderMode) {
                 VStack(alignment: .leading, spacing: 14) {
                     section(loc[.panelTypes], summary.byCategory.map {
@@ -107,9 +119,6 @@ struct TypeBreakdownView: View {
                 }
                 .padding(12)
             }
-        } else {
-            Color.clear
-        }
     }
 
     private func section(_ title: String,
@@ -144,4 +153,45 @@ struct TypeBreakdownView: View {
         total > 0 ? min(1, CGFloat(value) / CGFloat(total)) : 0
     }
 
+}
+
+/// Rows that answer the previous question — the folder just left, the other
+/// size — kept on screen while the new answer is worked out.
+///
+/// The list going blank for a spinner every time the folder changed threw
+/// away the best picture of the disk there was and put nothing in its place.
+/// Kept, the rows have to read as old and be out of reach: dimmed, every tick,
+/// menu and button inside disabled, and nothing in them answers a click. The
+/// scroll still works, which is reading, not acting.
+struct StaleRows: ViewModifier {
+    let stale: Bool
+    /// Something is being worked out: a small indicator over the rows, in
+    /// place of the spinner that used to replace them.
+    let working: Bool
+    @ObservedObject private var loc = L10n.shared
+
+    func body(content: Content) -> some View {
+        content
+            .disabled(stale)
+            .opacity(stale ? 0.4 : 1)
+            .overlay(alignment: .top) {
+                if working {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.mini)
+                        Text(loc[.computing]).font(.system(size: 10)).foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 4)
+                    .background(.regularMaterial, in: Capsule())
+                    .overlay(Capsule().strokeBorder(.separator))
+                    .padding(.top, 6)
+                    .allowsHitTesting(false)
+                }
+            }
+    }
+}
+
+extension View {
+    func staleRows(_ stale: Bool, working: Bool) -> some View {
+        modifier(StaleRows(stale: stale, working: working))
+    }
 }

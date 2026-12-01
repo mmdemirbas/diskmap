@@ -37,6 +37,13 @@ public struct CleanupSuggestion: Sendable, Identifiable {
     /// A confirmation nobody can check is not a confirmation.
     public var omitted: Int = 0
     public var omittedBytes: Int64 = 0
+    /// What was left out, largest first: the next page when somebody asks to
+    /// see more. The screen says how much is not shown, and a count with no
+    /// way to reach what it counts is a wall.
+    public var rest: [Int32] = []
+    /// For copy suggestions, every group the proposal could reach, so a page
+    /// added later brings its groups with it.
+    public var candidateGroups: [[Int32]] = []
 }
 
 /// Turns a scanned tree into a short list of "here is where the easy space is".
@@ -79,7 +86,14 @@ public enum Cleanup {
         /// Twenty thousand node_modules folders is a real answer and an
         /// unreviewable one. The biggest carry almost all the bytes.
         public var maxItems = 250
+        /// Pages beyond `maxItems` somebody asked to see, per kind. Kept here
+        /// so a refresh while the list is open does not fold them away again.
+        public var extraItems: [CleanupSuggestion.Kind: Int] = [:]
         public init() {}
+
+        func limit(for kind: CleanupSuggestion.Kind) -> Int {
+            maxItems + max(0, extraItems[kind] ?? 0)
+        }
     }
 
     public static func suggest(store: NodeStore, root: Int32,
@@ -105,10 +119,15 @@ public enum Cleanup {
         if !excluding.isEmpty {
             out = out.compactMap { suggestion in
                 var kept = suggestion
-                kept.nodes = suggestion.nodes.filter { node in
+                func allowed(_ node: Int32) -> Bool {
                     !excluding.contains { RootSet.isInside(store.path(node), $0) }
                 }
-                guard kept.nodes.count != suggestion.nodes.count else { return suggestion }
+                kept.nodes = suggestion.nodes.filter(allowed)
+                kept.rest = suggestion.rest.filter(allowed)
+                kept.omitted = kept.rest.count
+                kept.omittedBytes = kept.rest.reduce(0) { $0 + store.totalPhysical[Int($1)] }
+                guard kept.nodes.count != suggestion.nodes.count
+                        || kept.rest.count != suggestion.rest.count else { return suggestion }
                 guard !kept.nodes.isEmpty || suggestion.nodes.isEmpty else { return nil }
                 kept.itemCount = kept.nodes.count
                 kept.bytes = kept.nodes.reduce(0) { $0 + store.totalPhysical[Int($1)] }
@@ -142,11 +161,46 @@ public enum Cleanup {
         }
         guard bytes >= thresholds.suggestion, !nodes.isEmpty else { return [] }
         var suggestion = capped(kind: kind, safety: .aCopyRemains, nodes: nodes,
-                                store: store, limit: thresholds.maxItems)
+                                store: store, limit: thresholds.limit(for: kind))
         // Only the groups the proposal actually reaches after the cap.
+        suggestion.candidateGroups = groups.filter { $0.count > 1 }
         let proposed = Set(suggestion.nodes)
-        suggestion.groups = groups.filter { $0.contains(where: proposed.contains) }
+        suggestion.groups = suggestion.candidateGroups.filter { $0.contains(where: proposed.contains) }
         return [suggestion]
+    }
+
+    /// The next `count` of what the cap left out, added to the proposal.
+    ///
+    /// From the list the suggestion already carries rather than another pass
+    /// over the tree, which on a large disk is seconds. A node that has gone
+    /// since — trashed, or removed by a relist — is dropped, never proposed.
+    /// The caller holds the store.
+    public static func extend(_ suggestion: CleanupSuggestion, by count: Int,
+                              store: NodeStore) -> CleanupSuggestion {
+        var out = suggestion
+        func live(_ node: Int32) -> Bool {
+            node > 0 && node < Int32(store.count) && !store.flagSet(node).contains(.removed)
+        }
+        var added = 0
+        var index = 0
+        while index < out.rest.count, added < count {
+            let node = out.rest[index]
+            index += 1
+            guard live(node) else { continue }
+            out.nodes.append(node)
+            added += 1
+        }
+        out.rest = out.rest.dropFirst(index).filter(live)
+        out.nodes = out.nodes.filter(live)
+        out.itemCount = out.nodes.count
+        out.bytes = out.nodes.reduce(0) { $0 + store.totalPhysical[Int($1)] }
+        out.omitted = out.rest.count
+        out.omittedBytes = out.rest.reduce(0) { $0 + store.totalPhysical[Int($1)] }
+        if !out.candidateGroups.isEmpty {
+            let proposed = Set(out.nodes)
+            out.groups = out.candidateGroups.filter { $0.contains(where: proposed.contains) }
+        }
+        return out
     }
 
     /// Largest first, then cut. What is left out is reported rather than
@@ -163,7 +217,8 @@ public enum Cleanup {
             bytes: proposed.reduce(0) { $0 + store.totalPhysical[Int($1)] },
             nodes: proposed, itemCount: proposed.count,
             omitted: rest.count,
-            omittedBytes: rest.reduce(0) { $0 + store.totalPhysical[Int($1)] })
+            omittedBytes: rest.reduce(0) { $0 + store.totalPhysical[Int($1)] },
+            rest: Array(rest))
     }
 
     private static func walk(store: NodeStore, root: Int32,
@@ -233,7 +288,7 @@ public enum Cleanup {
                  _ nodes: [Int32], _ bytes: Int64) {
             guard bytes >= thresholds.suggestion, !nodes.isEmpty else { return }
             out.append(capped(kind: kind, safety: safety, nodes: nodes,
-                              store: store, limit: thresholds.maxItems))
+                              store: store, limit: thresholds.limit(for: kind)))
         }
         add(.buildOutput, .comesBack, rebuildable, rebuildableBytes)
         add(.appCaches, .comesBack, caches, cacheBytes)

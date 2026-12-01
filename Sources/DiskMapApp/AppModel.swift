@@ -727,6 +727,12 @@ final class AppModel: ObservableObject {
     }
 
     var suggestionsLoading: Bool { space.loading }
+    /// The suggestions on screen are another folder's; see `SpaceModule.stale`.
+    var suggestionsStale: Bool { space.stale }
+    func showMoreSuggested(_ kind: CleanupSuggestion.Kind) {
+        guard let tree else { return }
+        space.showMore(of: kind, tree: tree)
+    }
     var suggestionsProgress: MatchProgress? { space.progress }
     /// Sizes below which a suggestion is not worth making. A field rather than
     /// a constant so a fixture can exercise the screen without a gigabyte of
@@ -868,6 +874,9 @@ final class AppModel: ObservableObject {
         get { reports.summarizing } set { reports.summarizing = newValue }
     }
     var reportProgress: MatchProgress? { reports.progress }
+    /// The report rows on screen answer the previous question; see
+    /// `ReportsModule.stale`.
+    var reportStale: Bool { reports.stale }
     var verifications: [Int64: VerifyStatus] {
         get { reports.verifications } set { reports.verifications = newValue }
     }
@@ -924,8 +933,13 @@ final class AppModel: ObservableObject {
             self?.objectWillChange.send()
         }
         // Moving to another folder makes every open report stale. The map does
-        // not know a report exists; this is where that is decided.
-        map.onNavigated = { [weak self] in self?.refreshSummary() }
+        // not know a report exists; this is where that is decided. The space
+        // suggestions are for the folder being browsed too, and used to stay
+        // on the old one until some change on the disk swapped them over.
+        map.onNavigated = { [weak self] in
+            self?.refreshSummary()
+            if self?.openTabs.contains(.space) == true { self?.reloadCleanup() }
+        }
         // An open Quick Look panel follows the selection, as the Finder's does.
         quickLookRelay = map.$selection.removeDuplicates().dropFirst().sink { [weak self] node in
             self?.showInQuickLookIfOpen(node)
@@ -1830,7 +1844,9 @@ final class AppModel: ObservableObject {
     /// A suggestion never deletes. It fills the selection and hands over to the
     /// same confirmation list a hand-made selection ends up in.
     func review(_ suggestion: CleanupSuggestion) {
-        guard !suggestion.nodes.isEmpty else { return }
+        // A stale suggestion was worked out for another folder: dimmed on
+        // screen, and refused here too, whoever asks.
+        guard !suggestion.nodes.isEmpty, !space.stale else { return }
         // Stays on the tool it was asked from. This used to bring the map
         // forward first, so cancelling the review left the user on a different
         // screen from the one they had been reading.
