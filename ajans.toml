@@ -38,3 +38,10 @@ effects = ["destructive"]
 
 [operations.clean]
 summary = "Remove .build/ and build/"
+
+# What the board runs before a card goes to review (ajans docs/project-contract.md).
+[operations.verify]
+summary = "The contract check, then swift test; stops at the first failure"
+# The run took 403 s on 2026-12-19 (the gate's wait not counted), past or near the
+# board's 5-minute default (ajans docs/project-contract.md, "Timeouts").
+timeout = "15m"
